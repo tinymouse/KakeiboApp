@@ -1,0 +1,57 @@
+{
+    "name": "KakeiboApp",
+    "version": "0.10.0",
+    "description": "Kakeibo App for Desktop",
+    "author": "Tiny Mouse <khc04052@nifty.com>",
+    "license": "ISC",
+    "homepage": "https://github.com/tinymouse/kakeiboapp",
+    "main": "src/main.js",
+    "dependencies": {
+        "@seald-io/nedb": "^4.1.1",
+        "moment": "^2.30.1",
+        "log4js": "^6.9.1"
+    },
+    "devDependencies": {
+        "electron": "^36.4.0",
+        "electron-builder": "^26.0.12"
+    },
+    "scripts": {
+        "start": "electron .",
+        "build:win": "electron-builder --win --x64",
+        "build:mac": "electron-builder --mac --x64",
+        "build:linux": "electron-builder --linux --x64"
+    },
+    "build": {
+        "appId": "jp.tinymouse.kakeiboapp",
+        "productName": "EZ 家計簿",
+        "copyright": "Copyright © 2023 Tiny Mouse",
+        "directories": {
+            "output": "dist"
+        },
+        "win": {
+            "icon": "res/icon/win/KakeiboApp.png",
+            "target": [ "nsis" ]
+        },
+        "nsis": {
+            "oneClick": false,
+            "perMachine": true,
+            "installerIcon": "res/installer/win/Setup.ico",
+            "installerHeader": "res/installer/win/KakeiboApp.bmp",
+            "installerSidebar": "res/installer/win/KakeiboApp.bmp",
+            "include": "res/installer/win/installer.nsh",
+            "license": "res/installer/win/license.txt"
+        },
+        "mac": {
+            "icon": "res/icon/mac/KakeiboApp.png",
+            "target": [ "dmg" ]
+        },
+        "dmg": {
+            "title": "EZ 家計簿 インストーラ"
+        },
+        "linux": {
+            "icon": "res/icon/linux/KakeiboApp.png",
+            "target": [ "deb" ],
+            "category": "Utility"
+        }
+    }
+}
