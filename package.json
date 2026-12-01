@@ -1,19 +1,29 @@
 {
     "name": "KakeiboApp",
-    "version": "0.10.0",
+    "version": "0.10.1",
     "description": "Kakeibo App for Desktop",
-    "author": "Tiny Mouse <khc04052@nifty.com>",
-    "license": "ISC",
-    "homepage": "https://github.com/tinymouse/kakeiboapp",
-    "main": "src/main.js",
-    "dependencies": {
-        "@seald-io/nedb": "^4.1.1",
-        "moment": "^2.30.1",
-        "log4js": "^6.9.1"
+    "author": {
+        "name": "Tiny Mouse",
+        "email": "khc04052@nifty.com"
     },
+    "homepage": "https://github.com/tinymouse/KakeiboApp",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/tinymouse/KakeiboApp.git"
+    },
+    "license": "ISC",
+    "main": "src/main.js",
+    "type": "commonjs",
     "devDependencies": {
         "electron": "^36.4.0",
         "electron-builder": "^26.0.12"
+    },
+    "dependencies": {
+        "@seald-io/nedb": "^4.1.1",
+        "moment": "^2.30.1",
+        "log4js": "^6.9.1",
+        "electron-log": "^5.4.3",
+        "electron-updater": "^6.7.3"
     },
     "scripts": {
         "start": "electron .",
@@ -31,8 +41,10 @@
             "target": [ "nsis" ]
         },
         "nsis": {
+            "artifactName": "KakeiboApp-Setup-${version}.${ext}",
             "oneClick": false,
             "perMachine": true,
+            "shortcutName": "EZ 家計簿",
             "installerIcon": "res/installer/win/Setup.ico",
             "installerHeader": "res/installer/win/KakeiboApp.bmp",
             "installerSidebar": "res/installer/win/KakeiboApp.bmp",
@@ -50,6 +62,12 @@
             "icon": "res/icon/linux/KakeiboApp.png",
             "target": [ "deb" ],
             "category": "Utility"
+        },
+        "publish": {
+            "provider": "github",
+            "owner": "tinymouse",
+            "repo": "KakeiboApp",
+            "releaseType": "release"
         }
     }
 }
