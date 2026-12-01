@@ -2157,19 +2157,45 @@ async function initApp() {
             webix.delay(() => { datatable.editNext(true, datatable.currentCell) }, datatable);
         });
         webix.UIManager.addHotKey('F1', function(){
+            datatable.editCancel();
             $$('viewHome').show();
         });
         webix.UIManager.addHotKey('F5', function(){
+            datatable.editCancel();
             $$('viewTorokuZandaka').show();
             $$('viewTorokuZandaka').load();
         });
         webix.UIManager.addHotKey('F6', function(){
+            datatable.editCancel();
             $$('viewTorokuNyukin').show();
             $$('viewTorokuNyukin').load();
         });
         webix.UIManager.addHotKey('F7', function(){
+            datatable.editCancel();
             $$('viewTorokuShukkin').show();
             $$('viewTorokuShukkin').load();
+        });
+        datatable.attachEvent('onKeyPress', function(code, e){
+            if (webix.version > "10.1.0") return;
+
+            var editor = datatable.getEditor();
+            if (!editor || editor.config.editor !== "richselect") return;
+
+            var list = editor.getInputNode();
+            if (!list.isVisible()) return;
+
+            if (e.key === "ArrowDown" || e.keyCode === 40) {
+                list.moveSelection("down");
+            } 
+            else if (e.key === "ArrowUp" || e.keyCode === 38) {
+                list.moveSelection("up");
+            } 
+            else {
+                return;
+            }
+
+            e.preventDefault();
+            e.stopPropagation();
         });
     });
     

@@ -1269,7 +1269,8 @@ async function setSuiteiZandakaAt(hizuke, kouza){
         await storeTorokuZandaka.insert(suitei);
         logger.debug('zandaka inserted:', formatObj(suitei));
 
-    } catch (err) {
+    } 
+    catch (err) {
         logger.error("setSuiteiZandakaAt() failed.", err.message);
         throw err;
     }
@@ -2078,7 +2079,8 @@ async function getSuiiNyukin(cond) {
         }
 
         return buf;
-    } catch (err) {
+    } 
+    catch (err) {
         logger.error('getSuiiNyukin() failed.', err.message);
         throw err;
     }

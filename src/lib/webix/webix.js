@@ -1,6 +1,6 @@
 /**
  * @license
- * webix UI v.10.1.0
+ * webix UI v.11.4.0
  * This software is allowed to use under GPL or you need to obtain Commercial License
  * to use it in non-GPL project. Please contact sales@webix.com for details
  */
@@ -94,6 +94,63 @@
 
   function _nonIterableRest() {
     throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
+  }
+
+  function _createForOfIteratorHelper(o, allowArrayLike) {
+    var it = typeof Symbol !== "undefined" && o[Symbol.iterator] || o["@@iterator"];
+
+    if (!it) {
+      if (Array.isArray(o) || (it = _unsupportedIterableToArray(o)) || allowArrayLike && o && typeof o.length === "number") {
+        if (it) o = it;
+        var i = 0;
+
+        var F = function () {};
+
+        return {
+          s: F,
+          n: function () {
+            if (i >= o.length) return {
+              done: true
+            };
+            return {
+              done: false,
+              value: o[i++]
+            };
+          },
+          e: function (e) {
+            throw e;
+          },
+          f: F
+        };
+      }
+
+      throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
+    }
+
+    var normalCompletion = true,
+        didErr = false,
+        err;
+    return {
+      s: function () {
+        it = it.call(o);
+      },
+      n: function () {
+        var step = it.next();
+        normalCompletion = step.done;
+        return step;
+      },
+      e: function (e) {
+        didErr = true;
+        err = e;
+      },
+      f: function () {
+        try {
+          if (!normalCompletion && it.return != null) it.return();
+        } finally {
+          if (didErr) throw err;
+        }
+      }
+    };
   }
 
   var global = window;
@@ -491,28 +548,36 @@
   }; //copies methods and properties from source to the target from all levels
 
 
-  function copy(source) {
+  function copy(source, origin, allowViewRefs) {
     assert(source, "Invalid mixing target");
     level_in();
     var esModern = !!window.Map && !!window.Set && !!window.WeakMap && !!window.WeakSet;
     var target;
 
-    if (arguments.length > 1) {
-      target = arguments[0];
-      source = arguments[1];
+    if (origin) {
+      target = source;
+      source = origin;
     } else target = isArray(source) ? [] : {};
 
     for (var method in source) {
       var from = source[method];
 
       if (from && _typeof(from) == "object" && !(from instanceof RegExp)) {
+        var viewInstance = !!from._settings && !!from.$init && !!from.define;
         if (isDate(from)) target[method] = new Date(from);
         /* jshint ignore:start */
-        else if (esModern && (from instanceof Map || from instanceof Set || from instanceof WeakMap || from instanceof WeakSet)) target[method] = from;
+        else if (esModern && (from instanceof Map || from instanceof Set || from instanceof WeakMap || from instanceof WeakSet) || allowViewRefs && viewInstance) {
+          target[method] = from;
+        }
         /* jshint ignore:end */
         else {
+          if (from instanceof HTMLElement) {
+            target[method] = from;
+            continue;
+          }
+
           target[method] = isArray(from) ? [] : {};
-          copy(target[method], from);
+          copy(target[method], from, allowViewRefs);
         }
       } else {
         target[method] = from;
@@ -1353,6 +1418,7 @@
 
   var GraphQL = {
     $proxy: true,
+    ignoreErrors: true,
     save: function (data) {
       return this.load(data);
     },
@@ -1360,15 +1426,32 @@
       var params = {
         query: this.source
       };
-
-      if (arguments.length === 1) {
-        params.variables = view;
-      }
-
+      var isView = arguments.length > 1;
+      var xhr;
+      if (!isView) params.variables = view;
       return ajax().headers({
         "Content-type": "application/json"
-      }).post(this.url, params).then(function (data) {
-        return unbox(data.json().data);
+      }).post(this.url, params, function () {
+        xhr = arguments.length <= 2 ? undefined : arguments[2];
+      }).then(function (data) {
+        var res = data.json();
+        var resData = res.data,
+            errors = res.errors;
+
+        if (errors && !GraphQL.ignoreErrors) {
+          if (isView) {
+            return Deferred.reject(xhr);
+          } else {
+            // promise rejection for external callers
+            // the error must be handled via fail/catch in such cases
+            return Deferred.reject({
+              xhr: xhr,
+              errors: errors
+            });
+          }
+        }
+
+        return unbox(resData);
       });
     }
   };
@@ -1758,8 +1841,9 @@
   }
   function setSelectionRange(node, start, end) {
     node.focus();
+    var types = ["password", "search", "tel", "text", "url"];
 
-    if (node.setSelectionRange) {
+    if (node.setSelectionRange && types.includes(node.type)) {
       start = start || 0;
       end = end || start;
       node.setSelectionRange(start, end);
@@ -2057,12 +2141,13 @@
         for (var i = 0; i < calls.length; i++) {
           calls[i].resolve();
         }
-      }; //css, async, no waiting
+      };
 
+      var cssExt = ".css",
+          mjsExt = ".mjs";
+      var parts = module.split("?"); // css, async, no waiting
 
-      var parts = module.split("?");
-
-      if (parts[0].substr(parts[0].length - 4) == ".css") {
+      if (parts[0].substring(parts[0].length - cssExt.length) === cssExt) {
         var link = create("LINK", {
           type: "text/css",
           rel: "stylesheet",
@@ -2073,6 +2158,7 @@
         document.getElementsByTagName("head")[0].appendChild(link);
       } else {
         var newScript = document.createElement("script");
+        if (parts[0].substring(parts[0].length - mjsExt.length) === mjsExt) newScript.type = "module";
         newScript.onload = onload;
         newScript.onerror = onerror;
         document.getElementsByTagName("head")[0].appendChild(newScript);
@@ -2122,17 +2208,20 @@
         /* global XLS, XLSX */
         var wb = (ext == "xls" ? XLS : XLSX).read(arr.join(""), {
           type: "binary",
-          cellStyles: true,
+          cellStyles: isUndefined(options.cellStyles) ? true : options.cellStyles,
           cellDates: isUndefined(options.cellDates) ? true : options.cellDates,
           sheetStubs: options.sheetStubs
         });
+        var book = wb.Workbook;
         var res = {
           sheets: wb.Sheets,
           names: wb.SheetNames,
           options: options,
-          ranges: wb.Workbook ? wb.Workbook.Names || [] : [],
-          states: wb.Workbook.Sheets.map(function (s) {
+          ranges: book ? book.Names || [] : [],
+          states: book && book.Sheets ? book.Sheets.map(function (s) {
             return ["visible", "hidden", "veryHidden"][s.Hidden];
+          }) : wb.SheetNames.map(function () {
+            return "visible";
           })
         };
         return exports.extend(this.getSheet(res, options), res);
@@ -2151,6 +2240,10 @@
       var sizes = [];
       var types = [];
       var hidden = [];
+      var links = [];
+      var rowGroups = [];
+      var columnGroups = [];
+      var sheetSettings = {};
       var cellTypes = {
         n: "number",
         d: "date",
@@ -2183,6 +2276,7 @@
               nrow.push(ncell);
               if (cell.s) styles.push([row - yCorrection, col - xCorrection, cell.s]);
               if (cell.t) types.push([row - yCorrection, col - xCorrection, cellTypes[cell.t]]);
+              if (cell.l) links.push([row - yCorrection, col - xCorrection, cell.l.location ? "#" + cell.l.location : cell.l.Target]);
             }
           }
 
@@ -2200,14 +2294,15 @@
         }
 
         if (sheet["!cols"]) {
-          var widths = sheet["!cols"];
+          var cols = sheet["!cols"];
 
-          for (var _i = 0; _i < widths.length; _i++) {
-            var item = widths[_i];
+          for (var _i = 0; _i < cols.length; _i++) {
+            var item = cols[_i];
 
             if (item) {
               var index = _i - xCorrection;
-              sizes.push(["column", index, Math.round(item.wch / (8.43 / 70))]); //mode, colind, value
+              if (item.outlineLevel) columnGroups[index] = item.outlineLevel;
+              if (item.wch) sizes.push(["column", index, Math.round(item.wch / (8.43 / 70))]); //mode, colind, value
 
               if (item.hidden) hidden.push(["column", index]);
             }
@@ -2215,20 +2310,23 @@
         }
 
         if (sheet["!rows"]) {
-          var heights = sheet["!rows"];
+          var rows = sheet["!rows"];
 
-          for (var _i2 = 0; _i2 < heights.length; _i2++) {
-            var _item = heights[_i2];
+          for (var _i2 = 0; _i2 < rows.length; _i2++) {
+            var _item = rows[_i2];
 
             if (_item) {
               var _index = _i2 - yCorrection;
 
-              sizes.push(["row", _index, _item.hpx]); //mode ("row", "column"), rowind, value
+              if (_item.outlineLevel) rowGroups[_index] = _item.outlineLevel;
+              if (_item.hpx) sizes.push(["row", _index, _item.hpx]); //mode ("row", "column"), rowind, value
 
               if (_item.hidden) hidden.push(["row", _index]);
             }
           }
         }
+
+        if (sheet["!settings"]) sheetSettings = sheet["!settings"];
       }
 
       return {
@@ -2238,6 +2336,10 @@
         sizes: sizes,
         types: types,
         hidden: hidden,
+        links: links,
+        sheetSettings: sheetSettings,
+        rowGroups: rowGroups,
+        columnGroups: columnGroups,
         excel: true
       };
     },
@@ -2853,10 +2955,10 @@
   function _event(a, b, c, d) {
     d = d || {};
     d.inner = true;
-    event$1(a, b, c, d);
+    event(a, b, c, d);
   } //attach event to the DOM element
 
-  function event$1(node, event, handler, context) {
+  function event(node, event, handler, context) {
     context = context || {};
     node = toNode(node);
     assert(node, "Invalid node as target for webix.event");
@@ -3224,15 +3326,13 @@
     var element = $$(e);
 
     if (element && element.touchable) {
-      use("UIManager").applyChanges(element); //for inline elements - restore pointer to the master element
-
-      element.getNode(e); //reaction on custom css elements in buttons
-
-      var trg = e.target;
+      use("UIManager").applyChanges(element);
       if (element.config.disabled) return;
       var css = "";
+      var trg = e.target;
       if (trg.className && trg.className.toString().indexOf("webix_view") === 0) return;
-      if (element) use("UIManager")._focus_action(element); //loop through all parents
+      if (element) use("UIManager")._focus_action(element); //reaction on custom css elements in buttons
+      //loop through all parents
 
       while (trg && trg.parentNode) {
         if (trg.getAttribute) {
@@ -3264,18 +3364,16 @@
       var popup = element._settings.popup;
 
       if (popup && !element._settings.readonly && !e.longtouch_drag) {
-        if (_typeof(popup) == "object" && !popup.name) {
-          popup = element._settings.popup = ui(popup)._settings.id;
-
-          element._destroy_with_me.push($$(popup));
-        }
-
         popup = $$(popup);
         assert(popup, "Unknown popup");
 
         if (!popup.isVisible()) {
+          var node = element.getInputNode() || element.getNode();
           popup._settings.master = element._settings.id;
-          popup.show(element.getInputNode() || element.getNode(), null, true);
+          popup.show(node, null, true);
+          node.setAttribute("aria-expanded", true);
+          if (popup._settings.id != element._settings.suggest) // not a suggest
+            use("UIManager").setFocus(popup.getBody());
         }
       }
 
@@ -3330,10 +3428,10 @@
       if (!this._tooltip) {
         this._tooltip = new ui.tooltip({});
         this._tooltip._css_name = "webix_tooltip webix_global_tooltip";
-        this._webix_tooltip_mm = event$1(document, "pointermove", function (e) {
+        this._webix_tooltip_mm = event(document, "pointermove", function (e) {
           return _this._move_tooltip(e);
         });
-        this._webix_tooltip_ml = event$1(document, "pointerleave", function () {
+        this._webix_tooltip_ml = event(document.body, "pointerleave", function () {
           return _this._hide_tooltip();
         });
         this._drag_event = attachEvent("onDragMode", function () {
@@ -3496,8 +3594,34 @@
     }
 
     return env.zIndexBase++;
+  } // internal helpers
+
+  function appendCssClass() {
+    var css = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : "";
+    var className = arguments.length > 1 ? arguments[1] : undefined;
+    if (!css.includes(className)) css += " ".concat(className);
+    return css;
   }
-  event$1(window, "resize", function () {
+  function handleCompositionAwareInput(element, evName, callback) {
+    _event(element, "compositionend", function (e) {
+      callback(e);
+    });
+
+    _event(element, evName, function (e) {
+      // IME processing
+      // https://www.w3.org/TR/uievents-key/#keys-composition
+      if (evName === "keydown" && e.key === "Process") return; // when the event does not report the "Process" key but is still composing (macOS)
+
+      if (e.isComposing) {
+        // input navigation keys should be allowed even during composition
+        var allowedKeys = ["Enter", "Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+        if (!allowedKeys.includes(e.key)) return;
+      }
+
+      callback(e);
+    });
+  }
+  event(window, "resize", function () {
     // check for virtual keyboard
     if (env.touch && (state._focus_time && new Date() - state._focus_time < 1000)) {
       return;
@@ -3546,9 +3670,9 @@
   attachEvent("onReady", function (force) {
     if (force) doit();else delay(doit);
   });
-  if (document.readyState == "complete") handler();else event$1(window, "load", handler);
+  if (document.readyState == "complete") handler();else event(window, "load", handler);
   ready(function () {
-    event$1(document.body, "click", function (e) {
+    event(document.body, "click", function (e) {
       callEvent("onClick", [e]);
     });
   });
@@ -3624,7 +3748,7 @@
     }
   }
 
-  event$1(document, "keydown", modal_key, {
+  event(document, "keydown", modal_key, {
     capture: true
   });
 
@@ -4144,6 +4268,126 @@
       "pausebreak": "pause",
       "5numlocked": "clear"
     },
+    _keyboard_layouts: {
+      QWERTY: {
+        "KeyA": "a",
+        "KeyB": "b",
+        "KeyC": "c",
+        "KeyD": "d",
+        "KeyE": "e",
+        "KeyF": "f",
+        "KeyG": "g",
+        "KeyH": "h",
+        "KeyI": "i",
+        "KeyJ": "j",
+        "KeyK": "k",
+        "KeyL": "l",
+        "KeyM": "m",
+        "KeyN": "n",
+        "KeyO": "o",
+        "KeyP": "p",
+        "KeyQ": "q",
+        "KeyR": "r",
+        "KeyS": "s",
+        "KeyT": "t",
+        "KeyU": "u",
+        "KeyV": "v",
+        "KeyW": "w",
+        "KeyX": "x",
+        "KeyY": "y",
+        "KeyZ": "z",
+        "Digit0": "0",
+        "Digit1": "1",
+        "Digit2": "2",
+        "Digit3": "3",
+        "Digit4": "4",
+        "Digit5": "5",
+        "Digit6": "6",
+        "Digit7": "7",
+        "Digit8": "8",
+        "Digit9": "9",
+        "Numpad0": "0",
+        "Numpad1": "1",
+        "Numpad2": "2",
+        "Numpad3": "3",
+        "Numpad4": "4",
+        "Numpad5": "5",
+        "Numpad6": "6",
+        "Numpad7": "7",
+        "Numpad8": "8",
+        "Numpad9": "9",
+        "NumpadAdd": "add",
+        "NumpadSubtract": "subtract",
+        "NumpadMultiply": "multiply",
+        "NumpadDivide": "divide",
+        "NumpadDecimal": "decimal",
+        "NumpadEnter": "enter",
+        "ControlLeft": "ctrl",
+        "ControlRight": "ctrl",
+        "AltLeft": "alt",
+        "AltRight": "alt",
+        "ShiftLeft": "shift",
+        "ShiftRight": "shift",
+        "MetaLeft": "meta",
+        "MetaRight": "meta",
+        "Backquote": "`",
+        "Backslash": "\\",
+        "Semicolon": ";",
+        "Quote": "'",
+        "Comma": ",",
+        "Period": ".",
+        "Slash": "/",
+        "BracketLeft": "[",
+        "BracketRight": "]",
+        "Minus": "-",
+        "Equal": "=",
+        "IntlBackslash": "\\",
+        "IntlRo": "\\",
+        "IntlYen": "\\"
+      },
+      QWERTZ: {
+        "KeyY": "z",
+        "KeyZ": "y",
+        "Minus": "ß",
+        "Equal": "´",
+        "BracketLeft": "ü",
+        "BracketRight": "+",
+        "Semicolon": "ö",
+        "Quote": "ä",
+        "Backslash": "#",
+        "IntlBackslash": "<"
+      },
+      AZERTY: {
+        "KeyQ": "a",
+        "KeyA": "q",
+        "KeyZ": "w",
+        "KeyW": "z",
+        "KeyM": ",",
+        "Comma": ";",
+        "Period": ":",
+        "Semicolon": "m",
+        "Digit1": "&",
+        "Digit2": "é",
+        "Digit3": "\"",
+        "Digit4": "'",
+        "Digit5": "(",
+        "Digit6": "-",
+        "Digit7": "è",
+        "Digit8": "_",
+        "Digit9": "ç",
+        "Digit0": "à",
+        "Minus": ")",
+        "Equal": "=",
+        "BracketLeft": "^",
+        "BracketRight": "$",
+        "Backslash": "*",
+        "Quote": "ù",
+        "Slash": "!",
+        "Backquote": "²",
+        "IntlBackslash": "<",
+        "IntlRo": "µ"
+      }
+    },
     _inputs: {
       "input": 1,
       "button": 1,
@@ -4154,20 +4398,20 @@
       var _this = this;
 
       // attaching events here
-      event$1(document, "keydown", this._keypress, {
+      event(document, "keydown", this._keypress, {
         bind: this
       });
-      event$1(document, "compositionstart", function () {
+      event(document, "compositionstart", function () {
         return _this._startComposition();
       });
-      event$1(document, "compositionend", function () {
+      event(document, "compositionend", function () {
         return _this._endComposition();
       });
-      event$1(document.body, "click", this._focus_click, {
+      event(document.body, "click", this._focus_click, {
         capture: true,
         bind: this
       });
-      event$1(document.body, "focus", this._focus_tab, {
+      event(document.body, "focus", this._focus_tab, {
         capture: true,
         bind: this
       });
@@ -4246,8 +4490,8 @@
         if (this.canFocus(view)) {
           // keep form focus
           if (this._view && this._view.getFormView() == view && this._view.focus) this._view.focus();else {
-            //radio view with scroll: focus changes onClick event target into radiogroup, so we need call onClick before it happens
-            if (e.target.type == "radio" || e.target.getAttribute("role") == "radio") callEvent("onClick", [e]);
+            //radio view with scroll: focus changes onClick event target into radiogroup, so we need to readjust the focus target before it happens
+            if (e.target.type == "radio" || e.target.getAttribute("role") == "radio") e.target.setAttribute("tabindex", "0");
             this.setFocus(view);
           }
         } //remove focus from an unreachable view
@@ -4466,15 +4710,32 @@
         }
       }
     },
+    _get_key: function (e) {
+      // key can be undefined (browser autofill)
+      if (!e.key) return ""; // naive check for QWERTZ and AZERTY layouts
+      // we are handling QWERTY/QWERTZ/AZERTY layouts only, as they are most common
+
+      var key = this._check_keyboard_layout(e) ? e.key.toLowerCase() : this._normalize_key_code(e);
+      return this._controls[key] || key;
+    },
+    _normalize_key_code: function (e) {
+      // https://w3c.github.io/uievents-code/
+      // https://w3c.github.io/uievents-code/#key-alphanumeric-section
+      // convert key code to layout-agnostic key names (QWERTY)
+      // special keys not in the default layout are not converted (fallback to e.key)
+      return this._keyboard_layouts["QWERTY"][e.code] || e.key.toLowerCase();
+    },
+    _check_keyboard_layout: function (e) {
+      return this._keyboard_layouts["QWERTZ"][e.code] === e.key.toLowerCase() || this._keyboard_layouts["AZERTY"][e.code] === e.key.toLowerCase();
+    },
     _keycode: function (key, ctrl, shift, alt, meta) {
-      //key can be undefined (browser autofill)
-      return (key || "").toLowerCase() + "_" + ["", ctrl ? "1" : "0", shift ? "1" : "0", alt ? "1" : "0", meta ? "1" : "0"].join("");
+      return key + "_" + ["", ctrl ? "1" : "0", shift ? "1" : "0", alt ? "1" : "0", meta ? "1" : "0"].join("");
     },
     _check_keycode: function (e) {
       var keyCode = e.which || e.keyCode;
       var is_any = !e.ctrlKey && !e.altKey && !e.metaKey && keyCode != 9 && keyCode != 27 && keyCode != 13;
 
-      var code = this._keycode(e.key, e.ctrlKey, e.shiftKey, e.altKey, e.metaKey);
+      var code = this._keycode(this._get_key(e), e.ctrlKey, e.shiftKey, e.altKey, e.metaKey);
 
       var focus = this.getFocus();
       if (this._hotkeys[code]) return this._process_calls(this._hotkeys[code], focus, e);else if (is_any && this._hotkeys["any_0000"]) return this._process_calls(this._hotkeys["any_0000"], focus, e);
@@ -4565,7 +4826,7 @@
         if (form && !view._skipSubmit) form.callEvent("onSubmit", [view, ev]);
       }
     });
-    UIManager.addHotKey("esc", function (view) {
+    UIManager.addHotKey("esc", function (view, ev) {
       if (view) {
         if (view.editCancel && view._in_edit_mode) {
           view.editCancel();
@@ -4582,7 +4843,7 @@
             if (master.editCancel && master._in_edit_mode) master.editCancel();
           }
 
-          top._hide();
+          top._hide(ev);
         }
       }
     });
@@ -4601,23 +4862,22 @@
       this._settings = this.config = {};
     },
     define: function (property, value) {
-      if (_typeof(property) == "object") return this._parseSeetingColl(property);
+      if (_typeof(property) === "object") return this._parseSettingColl(property);
       return this._define(property, value);
     },
-    _define: function (property, value) {
+    _define: function (property, value, coll) {
       //method with name {prop}_setter will be used as property setter
       //setter is optional
       var setter = this[property + "_setter"];
-      return this._settings[property] = setter ? setter.call(this, value, property) : value;
+      return this._settings[property] = setter ? setter.call(this, value, property, coll) : value;
     },
     //process configuration object
-    _parseSeetingColl: function (coll) {
+    _parseSettingColl: function (coll) {
       if (coll) {
-        for (var a in coll) {
-          //for each setting
-          this._define(a, coll[a]);
-        } //set value through config
-
+        // set value for each setting/property from config
+        for (var property in coll) {
+          this._define(property, coll[property], coll);
+        }
       }
     },
     //helper for object initialization
@@ -4626,9 +4886,9 @@
       var settings = {};
       if (initial) settings = exports.extend(settings, initial); //code below will copy all properties over default one
 
-      if (_typeof(obj) == "object" && !obj.tagName) exports.extend(settings, obj, true); //call config for each setting
+      if (_typeof(obj) === "object" && !obj.tagName) exports.extend(settings, obj, true); //call config for each setting
 
-      this._parseSeetingColl(settings);
+      this._parseSettingColl(settings);
     },
     _mergeSettings: function (config, defaults) {
       for (var key in defaults) {
@@ -4721,7 +4981,7 @@
     }
   }; //global list of destructors
 
-  event$1(window, "unload", function () {
+  event(window, "unload", function () {
     callEvent("unload", []);
     state._final_destruction = true; //call all registered destructors
 
@@ -5500,6 +5760,8 @@
       };
     },
     _init_tooltip_once: function () {
+      var _this = this;
+
       TooltipControl.addTooltip(this);
       this.attachEvent("onDestruct", function () {
         TooltipControl.removeTooltip(this);
@@ -5507,6 +5769,25 @@
       this.attachEvent("onAfterScroll", function () {
         if (TooltipControl._tooltip_exist) TooltipControl._hide_tooltip();
       });
+
+      if (this.data && this.data.attachEvent) {
+        this.data.attachEvent("onStoreUpdated", function (id, obj, mode) {
+          if (TooltipControl._tooltip_exist && TooltipControl._last == _this.$view) {
+            if (!id) // parse/load
+              TooltipControl._hide_tooltip();else {
+              var tooltip = TooltipControl.getTooltip();
+              var data = tooltip.data;
+
+              if (data && data.id == id && mode == "update") {
+                tooltip.data = copy(obj); // update tooltip with new data
+
+                tooltip.render();
+              } else if (!data || mode != "update") // add/remove/move item can cause incorrect tooltip pos, so just hide it
+                TooltipControl._hide_tooltip();
+            }
+          }
+        });
+      }
 
       this._init_tooltip_once = function () {};
     },
@@ -5937,7 +6218,7 @@
         if (css_general) node.style.cssText += css_general;
         if (css_transform) node.style[env.transform] = css_transform;
         var transitionEnded = false;
-        var tid = event$1(node, env.transitionEnd, function (ev) {
+        var tid = event(node, env.transitionEnd, function (ev) {
           node._has_animation = null;
           if (settings.callback) settings.callback.call(settings.master || window, node, settings, ev);
           transitionEnded = true;
@@ -6517,14 +6798,14 @@
     $init: function () {
       Touch.$init = function () {};
 
-      event$1(document.body, env.touch.down, Touch._touchstart, {
+      event(document.body, env.touch.down, Touch._touchstart, {
         passive: false
       });
-      event$1(document.body, env.touch.move, Touch._touchmove, {
+      event(document.body, env.touch.move, Touch._touchmove, {
         passive: false
       });
-      event$1(document, env.touch.up, Touch._touchend);
-      event$1(document.body, "dragstart", function (e) {
+      event(document, env.touch.up, Touch._touchend);
+      event(document.body, "dragstart", function (e) {
         if (Touch._disabled || Touch._limited) return;
         return preventEvent(e);
       });
@@ -6725,7 +7006,9 @@
         node.scroll_enabled = true;
         node.parentNode.style.position = "relative";
         node.style.cssText += "transition:transform; user-select:none; transform-style:flat;";
-        node.addEventListener(env.transitionEnd, Touch._scroll_end, false);
+        node.addEventListener(env.transitionEnd, function (e) {
+          if (e.target === this) Touch._scroll_end.call(this);
+        }, false);
       }
     },
     _init_scroller: function () {
@@ -7042,6 +7325,11 @@
     },
     //logic of drag - start, we are not creating drag immediately, instead of that we hears mouse moving
     _preStart: function (e, node, pointer) {
+      //ignore resize area and other explicit attribute owners
+      if (e.target.getAttribute(
+      /*@attr*/
+      "webix_disable_drag")) return;
+
       if (DragControl._active) {
         //if we have nested drag areas, use the top one and ignore the inner one
         if (DragControl._saved_event == e) return;
@@ -7058,10 +7346,10 @@
       var passive = pointer === "touch" ? {
         passive: false
       } : null;
-      DragControl._webix_drag_mm = event$1(document.body, env[pointer].move, function (e) {
+      DragControl._webix_drag_mm = event(document.body, env[pointer].move, function (e) {
         return DragControl._startDrag(e, pointer);
       }, passive);
-      DragControl._webix_drag_mu = event$1(document, env[pointer].up, DragControl._preStartFalse); //need to run here, or will not work in IE
+      DragControl._webix_drag_mu = event(document, env[pointer].up, DragControl._preStartFalse); //need to run here, or will not work in IE
 
       addCss(document.body, "webix_noselect", 1);
     },
@@ -7101,17 +7389,17 @@
 
       if (touch) {
         // important: for touch events use e.target as EventTarget
-        DragControl._webix_drag_mm = event$1(e.target, env[pointer].move, function (e) {
+        DragControl._webix_drag_mm = event(e.target, env[pointer].move, function (e) {
           return DragControl._moveDrag(e, pointer);
         }, {
           passive: false
         });
-        DragControl._webix_drag_mu = event$1(e.target, env[pointer].up, DragControl._stopDrag);
+        DragControl._webix_drag_mu = event(e.target, env[pointer].up, DragControl._stopDrag);
       } else {
-        DragControl._webix_drag_mm = event$1(document.body, env[pointer].move, function (e) {
+        DragControl._webix_drag_mm = event(document.body, env[pointer].move, function (e) {
           return DragControl._moveDrag(e, pointer);
         });
-        DragControl._webix_drag_mu = event$1(document, env[pointer].up, DragControl._stopDrag);
+        DragControl._webix_drag_mu = event(document, env[pointer].up, DragControl._stopDrag);
       }
 
       DragControl._moveDrag(e, pointer, true);
@@ -7260,7 +7548,7 @@
 
 
       drag_container.style.zIndex = Math.max(drag_container.style.zIndex, zIndex());
-      DragControl._skipDropH = event$1(drag_container, env[pointer].move, DragControl._skip_mark);
+      DragControl._skipDropH = event(drag_container, env[pointer].move, DragControl._skip_mark);
       if (!DragControl._drag_context.from) DragControl._drag_context = {
         source: a,
         from: a
@@ -7483,10 +7771,10 @@
         var passive = pointer === "touch" ? {
           passive: false
         } : null;
-        this._resizeHandlersMove = event$1(document.body, env[pointer].move, function (e) {
+        this._resizeHandlersMove = event(document.body, env[pointer].move, function (e) {
           return _this2._wrMove(e, pointer);
         }, passive);
-        this._resizeHandlersUp = event$1(document, env[pointer].up, function () {
+        this._resizeHandlersUp = event(document, env[pointer].up, function () {
           return _this2._wrUp();
         });
       }
@@ -7777,11 +8065,17 @@
     },
     _hide: function (e) {
       //do not hide modal windows
-      if (this._settings.hidden || this._settings.modal || !this._settings.escHide || this._hide_timer) return; //do not hide submenu when clicking on menu folder
+      if (this._settings.hidden || this._settings.modal || !this._settings.escHide || this._hide_timer) return;
 
-      if (e && e.showpopup && (e.showpopup == this._settings.id || this.getTopMenu && this.getTopMenu()._settings.id == e.showpopup)) return; //do not hide popup, when starting dnd with a long touch
+      if (e) {
+        //do not hide submenu when clicking on menu folder
+        if (e.showpopup && (e.showpopup == this._settings.id || this.getTopMenu && this.getTopMenu()._settings.id == e.showpopup)) return; //do not hide popup, when starting dnd with a long touch
 
-      if (e && env.touch && e.longtouch_drag) return; //do not hide popup, when we have modal layer above the popup
+        if (env.touch && e.longtouch_drag) return; //do not hide popup, when we hide inner suggest by pressing esc
+
+        if (e.hidesuggest) return;
+      } //do not hide popup, when we have modal layer above the popup
+
 
       if (state._modality.length && this._viewobj.style.zIndex <= Math.max.apply(Math, _toConsumableArray(state._modality))) return; //ignore inside clicks and clicks in child-popups
 
@@ -7810,6 +8104,16 @@
       if (this._settings.modal) this._modal_set(false);
 
       this._hiding_process();
+
+      if (this._settings.master) {
+        var _view = $$(this._settings.master);
+
+        if (_view && _view.touchable && _view._settings.popup === this._settings.id) {
+          var node = _view.getInputNode() || _view.getNode();
+
+          node.setAttribute("aria-expanded", false);
+        }
+      }
 
       if (this._settings.autofocus) {
         var el = document.activeElement; //as result of hotkey, we can have a activeElement set to document.body
@@ -8133,7 +8437,7 @@
     attachTo: function (obj) {
       assert(obj, "Invalid target for Context::attach");
       var id;
-      if (obj.on_context) id = obj.attachEvent("onAfterContextMenu", bind(this._show_at_ui, this));else id = event$1(obj, "contextmenu", this._show_at_node, {
+      if (obj.on_context) id = obj.attachEvent("onAfterContextMenu", bind(this._show_at_ui, this));else id = event(obj, "contextmenu", this._show_at_node, {
         bind: this
       });
       this.attachEvent("onDestruct", function () {
@@ -8162,7 +8466,7 @@
       var result = this.show(e, null, true);
       if (result === false) return result; // ignore contexmenu clicks for the popup or its body
 
-      var view = $$(e);
+      var view = $$(e.currentTarget);
 
       if (view) {
         var top = view.queryView(function (a) {
@@ -8212,7 +8516,7 @@
       this._area.setAttribute("autocomplete", "off");
 
       document.body.appendChild(this._area);
-      event$1(document.body, "keydown", bind(function (e) {
+      event(document.body, "keydown", bind(function (e) {
         var key = e.which || e.keyCode;
         var ctrl = !!(e.ctrlKey || e.metaKey);
 
@@ -10390,14 +10694,12 @@
       if (this.callEvent("onDataRequest", [start, count, callback, url]) && this.data.url) return this.data.feed.call(this, start, count, callback, false, clear);
       return Deferred.reject();
     },
-    _maybe_loading_already: function (count, from) {
+    _maybe_loading_already: function (from, count, next) {
+      if (!this._load_count) return false;
       var last = this._feed_last;
+      if (last.url) return last.from <= from && last.count + last.from >= count + from; // proxy
 
-      if (this._load_count && last.url) {
-        if (last.from <= from && last.count + last.from >= count + from) return true;
-      }
-
-      return false;
+      return last.from === next.start && last.count === next.count;
     },
     removeMissed_setter: function (value) {
       return this.data._removeMissed = value;
@@ -10495,7 +10797,7 @@
       }
     },
     _call_on_config: function (config) {
-      this._parseSeetingColl(config);
+      this._parseSettingColl(config);
     }
   }, AtomDataLoader);
 
@@ -10558,14 +10860,32 @@
     setState: function (obj) {
       var _this2 = this;
 
-      var columns = this.config.columns;
       if (!obj) return;
       this.markSorting();
       this._last_order = [];
       this._last_sorted = {};
       this.blockEvent();
+      var reorder = false;
 
-      if (obj.order && obj.order.length) {
+      if (obj.ids) {
+        for (var i = 0; i < this._columns.length; i++) {
+          if (this._columns[i].id != obj.ids[i]) {
+            reorder = true;
+            break;
+          }
+        }
+
+        if (reorder) {
+          // reconstruct columns using the full order (refreshColumns resets hidden columns, so we have to provide the full order here)
+          var order = obj.order && obj.order.length ? obj.order : obj.ids;
+          var newColumns = order.map(function (id) {
+            return _this2.getColumnConfig(id);
+          }).filter(Boolean);
+          this.refreshColumns(newColumns);
+        }
+      }
+
+      if (!reorder && obj.order && obj.order.length) {
         this._hidden_column_order = _to_array([].concat(obj.order));
         var rs = obj.order.length - this._settings.rightSplit;
         this._hidden_split = [this._settings.leftSplit, rs, this._settings.rightSplit];
@@ -10574,46 +10894,30 @@
       if (obj.hidden) {
         var hihash = {};
 
-        for (var i = 0; i < obj.hidden.length; i++) {
-          hihash[obj.hidden[i]] = true;
-          if (!this._hidden_column_order.length) this.hideColumn(obj.hidden[i]);
+        for (var _i = 0; _i < obj.hidden.length; _i++) {
+          hihash[obj.hidden[_i]] = true;
+          if (!this._hidden_column_order.length) this.hideColumn(obj.hidden[_i]);
         }
 
         if (this._hidden_column_order.length) {
-          for (var _i = 0; _i < this._hidden_column_order.length; _i++) {
-            var hikey = this._hidden_column_order[_i];
+          for (var _i2 = 0; _i2 < this._hidden_column_order.length; _i2++) {
+            var hikey = this._hidden_column_order[_i2];
             if (!!hihash[hikey] == !this._hidden_column_hash[hikey]) this.hideColumn(hikey, {}, false, !!hihash[hikey]);
           }
         }
       }
 
-      if (obj.ids) {
-        var reorder = false;
-
-        for (var _i2 = 0; _i2 < columns.length; _i2++) {
-          if (columns[_i2].id != obj.ids[_i2]) reorder = true;
-        }
-
-        if (reorder) {
-          for (var _i3 = 0; _i3 < obj.ids.length; _i3++) {
-            columns[_i3] = this.getColumnConfig(obj.ids[_i3]) || columns[_i3];
-          }
-
-          this.refreshColumns();
-        }
-      }
-
       if (obj.size) {
-        var cols_n = Math.min(obj.size.length, columns.length);
+        var cols_n = Math.min(obj.size.length, this._columns.length);
 
-        for (var _i4 = 0; _i4 < cols_n; _i4++) {
-          var col = columns[_i4];
+        for (var _i3 = 0; _i3 < cols_n; _i3++) {
+          var col = this._columns[_i3];
 
-          if (col && obj.size[_i4] > 0 && col.width != obj.size[_i4]) {
+          if (col && obj.size[_i3] > 0 && col.width != obj.size[_i3]) {
             delete col.fillspace;
             delete col.adjust;
 
-            this._setColumnWidth(_i4, obj.size[_i4], true);
+            this._setColumnWidth(_i3, obj.size[_i3], true);
           }
         }
       }
@@ -10635,11 +10939,11 @@
           multi = false;
         }
 
-        for (var _i5 = 0; _i5 < sort.length; _i5++) {
-          var _col = this.getColumnConfig(sort[_i5].id);
+        for (var _i4 = 0; _i4 < sort.length; _i4++) {
+          var _col = this.getColumnConfig(sort[_i4].id);
 
           if (_col) {
-            this._sort(_col.id, sort[_i5].dir, _col.sort, multi);
+            this._sort(_col.id, sort[_i4].dir, _col.sort, multi);
 
             if (_col.sort == "server") server.sort = true;
           }
@@ -10687,8 +10991,8 @@
         var select = obj.select;
         this.unselect();
 
-        for (var _i6 = 0; _i6 < select.length; _i6++) {
-          if (!select[_i6].row || this.exists(select[_i6].row)) this._select(select[_i6], true);
+        for (var _i5 = 0; _i5 < select.length; _i5++) {
+          if (!select[_i5].row || this.exists(select[_i5].row)) this._select(select[_i5], true);
         }
       }
 
@@ -11800,7 +12104,7 @@
       if (first.focus) first.focus();
     },
     edit: function (id, preserve, show) {
-      if (!this._settings.editable || !this.callEvent("onBeforeEditStart", [id])) return;
+      if (!this._settings.editable || !this.callEvent("onBeforeEditStart", [id])) return false;
       if (this._settings.form) return this._show_editor_form(id);
 
       var editor = this._get_editor_type(id);
@@ -11868,7 +12172,14 @@
 
       this._addEditor(id, type);
 
-      if (type.getPopup) type.getPopup()._editorMaster = this._settings.id; //show it over cell
+      if (type.getPopup) {
+        var popup = type.getPopup();
+        popup.attachEvent("onHide", function () {
+          if (this._edit_active) this.show();
+        });
+        popup._editorMaster = this._settings.id;
+      } //show it over cell
+
 
       if (show !== false) this.showItem(id);
       if (!type.$inline) this._sizeToCell(id, node, true);
@@ -11966,6 +12277,7 @@
         value: this._get_new_value(editor),
         old: editor.value
       };
+      var popup = editor.getPopup ? editor.getPopup() : null;
 
       if (this.callEvent("onBeforeEditStop", [state$$1, editor, ignore])) {
         if (!ignore) {
@@ -11982,14 +12294,20 @@
         }
 
         if (editor.$inline) editor.node = null;else remove(editor.node);
-        var popup = editor.config.suggest;
-        if (popup && typeof popup == "string") $$(popup).hide();
+
+        if (popup) {
+          popup.hide();
+          delete popup._edit_active;
+        }
 
         this._removeEditor(editor);
 
         if (this._live_edits_handler) this.detachEvent(this._live_edits_handler);
         this.callEvent("onAfterEditStop", [state$$1, editor, ignore]);
         return 1;
+      } else if (popup) {
+        if (!popup.isVisible()) popup.show();
+        editor.getPopup()._edit_active = true;
       }
 
       return 0;
@@ -12026,6 +12344,9 @@
       return this._last_editor || false;
     },
     editNext: function (next, from) {
+      return this._edit_next(next, from);
+    },
+    _edit_next: function (next, from) {
       next = next !== false; //true by default
 
       if (this._in_edit_mode == 1 || from) {
@@ -12039,9 +12360,11 @@
           //if we was able to close previous editor
           if (editor_next) {
             //and there is a new target
-            this.edit(editor_next); //init new editor
+            var result = this.edit(editor_next); //init new editor
 
             this._after_edit_next(editor_next);
+
+            if (result === false) return this._edit_next(next, editor_next);
           }
 
           return false;
@@ -12731,7 +13054,8 @@
 
       this._areas.push({
         index: userdata,
-        points: coords
+        points: coords,
+        itemId: id
       });
     },
     addSector: function (id, alpha0, alpha1, x, y, r, ky, userdata, dr, height) {
@@ -13019,10 +13343,27 @@
 
   var MapCollection = {
     $init: function () {
+      this._collection_handlers = {};
       this.$ready.push(this._create_scheme_init);
       this.attachEvent("onStructureUpdate", this._create_scheme_init);
       this.attachEvent("onStructureLoad", function () {
         if (!this._scheme_init_order.length) this._create_scheme_init();
+      });
+      this.attachEvent("onDestruct", function () {
+        // remove leftover handlers from collections
+        for (var collectionId in this._collection_handlers) {
+          var collection = $$(collectionId);
+
+          if (collection && !collection.$destructed) {
+            var handlers = this._collection_handlers[collectionId];
+
+            for (var i = 0; i < handlers.length; i++) {
+              collection.data.detachEvent(handlers[i]);
+            }
+          }
+        }
+
+        this._collection_handlers = {};
       });
     },
     _create_scheme_init: function () {
@@ -13180,11 +13521,11 @@
           if (!options.loadNext) options = config.options = _this._create_collection(options);
           var id = options.data.attachEvent("onStoreUpdated", function () {
             if (_this.refreshFilter) _this.refreshFilter(config.columnId);
-          });
+          }); // collect handler ids for further destruction
 
-          _this.attachEvent("onDestruct", function () {
-            if (!options.$destructed) options.data.detachEvent(id);
-          });
+          if (!_this._collection_handlers[options.config.id]) _this._collection_handlers[options.config.id] = [];
+
+          _this._collection_handlers[options.config.id].push(id);
         }
       };
 
@@ -13203,10 +13544,11 @@
           _this2.refresh();
 
           if (_this2.refreshFilter) _this2.refreshFilter(column.id);
-        });
-        this.attachEvent("onDestruct", function () {
-          if (!options.$destructed) options.data.detachEvent(id);
-        });
+        }); // collect handler ids for further destruction
+
+        if (!this._collection_handlers[options.config.id]) this._collection_handlers[options.config.id] = [];
+
+        this._collection_handlers[options.config.id].push(id);
       }
     },
     _bind_template: function (multi) {
@@ -13241,7 +13583,7 @@
     $init: function (config) {
       config = config || {};
       this._clickstamp = 0;
-      this._dbl_sensetive = env.touch ? 500 : 300;
+      this._dbl_sensitive = env.touch ? 500 : 300;
       this._item_clicked = null;
 
       this._mouse_action_extend(config.onClick, "on_click");
@@ -13305,7 +13647,7 @@
         this._clickHandler = delay(function () {
           _this._clickHandler = null;
           return _this._mouseEvent(e, _this.on_single_click, "ItemSingleClick");
-        }, null, [e], this._dbl_sensetive);
+        }, null, [e], this._dbl_sensitive);
       }
 
       return this._mouseEvent(e, this.on_click, "ItemClick");
@@ -13326,8 +13668,6 @@
     */
     _onMouse: function (e) {
       if (this.$destructed) return;
-      if (document.createEventObject) //make a copy of event, will be used in timed call
-        e = document.createEventObject(event);
       if (this._mouse_move_timer) //clear old event timer
         window.clearTimeout(this._mouse_move_timer); //this event just inform about moving operation, we don't care about details
 
@@ -13348,8 +13688,8 @@
     },
     //common logic for click and dbl-click processing
     _mouseEvent: function (e, hash, name, pair) {
-      if (e.processed || !this._viewobj) return;
-      e.processed = true;
+      if (e.processed && !(name == "ItemSingleClick" && e.processed == "ItemClick") || !this._viewobj) return;
+      e.processed = name;
       var trg = e.target;
       var css = "";
       var id = null;
@@ -13440,7 +13780,7 @@
     },
     _setLinkEventHandler: function () {
       var h = [];
-      if (this._navPanel) h[0] = event$1(this._navPanel, "click", bind(function (e) {
+      if (this._navPanel) h[0] = event(this._navPanel, "click", bind(function (e) {
         var elem = e.target;
         var found = false;
 
@@ -13456,10 +13796,10 @@
           elem = elem.parentNode;
         }
       }, this));
-      if (this._prevNavButton) h[1] = event$1(this._prevNavButton, "click", bind(function () {
+      if (this._prevNavButton) h[1] = event(this._prevNavButton, "click", bind(function () {
         this._showNavItem(-1);
       }, this));
-      if (this._nextNavButton) h[1] = event$1(this._nextNavButton, "click", bind(function () {
+      if (this._nextNavButton) h[1] = event(this._nextNavButton, "click", bind(function () {
         this._showNavItem(1);
       }, this));
       this.attachEvent("onDestruct", function () {
@@ -14214,7 +14554,7 @@
     }
   };
   ready(function () {
-    event$1(document.body, "mouseup", function () {
+    event(document.body, "mouseup", function () {
       if (state._noselect_element) {
         removeCss(state._noselect_element, "webix_noselect");
         state._noselect_element = null;
@@ -16010,41 +16350,60 @@
       }
     },
     _setParentThirdState: function (itemId) {
+      var _this = this;
+
       //we need to use dynamic function creating
       //jshint -W083:true
-      var checked, checkedCount, indeterminate, parentId, result, unsureCount, needrender;
-      parentId = this.getParentId(itemId);
-      result = [];
+      var parentId = this.getParentId(itemId);
+      var result = [];
 
-      while (parentId && parentId != "0") {
-        unsureCount = 0;
-        checkedCount = 0;
-        this.data.eachChild(parentId, function (obj) {
+      var _loop = function () {
+        var unsureCount = 0;
+        var checkedCount = 0;
+        var disabledCount = 0;
+
+        _this.data.eachChild(parentId, function (obj) {
           if (obj.indeterminate) {
             unsureCount++;
+            if (obj.checked) disabledCount++;
           } else if (obj.checked) {
             checkedCount++;
           }
-        });
-        checked = indeterminate = needrender = false;
-        var item = this.getItem(parentId);
 
-        if (checkedCount == item.$count) {
+          if (!obj.checked && obj.disabled) {
+            disabledCount++;
+          }
+        });
+
+        var checked = false;
+        var indeterminate = false;
+        var needRender = false;
+        item = _this.getItem(parentId);
+
+        if (checkedCount && checkedCount + disabledCount === item.$count) {
           checked = true;
-        } else if (checkedCount > 0 || unsureCount > 0) {
+        }
+
+        if (checkedCount > 0 && checkedCount !== item.$count || unsureCount > 0) {
           indeterminate = true;
         } //we need to reset indeterminate in any case :(
 
 
-        if (indeterminate || indeterminate != item.indeterminate) needrender = true;
+        if (indeterminate || indeterminate != item.indeterminate) needRender = true;
         item.indeterminate = indeterminate;
-        if (checked || item.checked != checked) needrender = true;
+        if (checked || item.checked != checked) needRender = true;
         item.checked = checked;
 
-        if (needrender) {
+        if (needRender) {
           result.push(parentId);
-          parentId = this.getParentId(parentId);
+          parentId = _this.getParentId(parentId);
         } else parentId = 0;
+      };
+
+      while (parentId && parentId != "0") {
+        var item;
+
+        _loop();
       }
 
       return result;
@@ -16124,8 +16483,10 @@
       item.indeterminate = false;
       state = item.checked;
       this.data.eachSubItem(id, function (child) {
-        child.indeterminate = false;
-        child.checked = state;
+        if (!child.disabled) {
+          child.indeterminate = false;
+          child.checked = state;
+        }
       });
 
       if (this._branch_render_supported && this.isBranchOpen(item.$parent)) {
@@ -16136,7 +16497,8 @@
 
     /*returns checked state of item checkbox*/
     isChecked: function (id) {
-      return this.getItem(id).checked;
+      var item = this.getItem(id);
+      return item.checked && !item.indeterminate;
     },
 
     /*gets all leaves in a certain branch (in the whole tree if id is not set)*/
@@ -16357,12 +16719,14 @@
       obj.$parent = parent != "0" ? parent : 0;
       obj.$level = level || (parent != "0" ? this.pull[parent].$level + 1 : 1);
       var parent_branch = this.branch[obj.$parent];
+      var origin_branch;
       if (!parent_branch) parent_branch = this.branch[obj.$parent] = [];
-      if (this._filter_branch) this._filter_branch[obj.$parent] = parent_branch;
+      if (this._filter_branch) origin_branch = this._filter_branch[obj.$parent];
 
       if (!update) {
         var pos = from || parent_branch.length;
         parent_branch[pos] = obj.id;
+        if (origin_branch) origin_branch[origin_branch.length] = obj.id;
       }
 
       var child = this._datadriver_child(obj);
@@ -16772,6 +17136,7 @@
 
           if (item.webkitGetAsEntry) {
             item = item.webkitGetAsEntry();
+            if (!item) continue;
 
             if (item.isDirectory) {
               this._directoryDrop(item, this, "");
@@ -17342,9 +17707,12 @@
         if (to > from) {
           //initiate data loading
           var count = to - from;
-          if (this._maybe_loading_already(count, from)) return;
-          count = Math.max(count, this._settings.datafetch || this._settings.loadahead || 0);
-          this.loadNext(count, from);
+          var nextCount = Math.max(count, this._settings.datafetch || this._settings.loadahead || 0);
+          if (this._maybe_loading_already(from, count, {
+            start: from,
+            count: nextCount
+          })) return;
+          this.loadNext(nextCount, from);
         }
       }
     },
@@ -17403,11 +17771,13 @@
 
   var VRenderStack = {
     $init: function () {
+      var _this = this;
+
       this._htmlmap = {};
 
-      _event(this._viewobj, "scroll", bind(function () {
-        this.render(null, null, "paint");
-      }, this));
+      _event(this._viewobj, "scroll", function () {
+        _this.render(null, null, "paint");
+      });
     },
     //return html container by its ID
     //can return undefined if container doesn't exists
@@ -17420,11 +17790,24 @@
       var index$$1 = this.data.getIndexById(id);
 
       if (index$$1 > -1) {
-        var top = index$$1 * this.type.height;
-        var bottom = top + this.type.height;
-        var scroll = this.getScrollState();
-        var box = offset(this.$view);
-        if (top < scroll.y) this.scrollTo(0, top);else if (bottom > scroll.y + box.height) this.scrollTo(0, bottom - box.height);
+        var xList = this._settings.layout === "x";
+
+        if (xList) {
+          var left = index$$1 * this.type.width;
+          var right = left + this.type.width;
+          var scroll = this.getScrollState();
+          var box = offset(this.$view);
+          if (left < scroll.x) this.scrollTo(left, 0);else if (right > scroll.x + box.width) this.scrollTo(right - box.width, 0);
+        } else {
+          var top = index$$1 * this.type.height;
+          var bottom = top + this.type.height;
+
+          var _scroll = this.getScrollState();
+
+          var _box = offset(this.$view);
+
+          if (top < _scroll.y) this.scrollTo(0, top);else if (bottom > _scroll.y + _box.height) this.scrollTo(0, bottom - _box.height);
+        }
       }
     },
     //update view after data update
@@ -17432,6 +17815,7 @@
     render: function (id, data, type) {
       if (!this.isVisible(this._settings.id) || this.$blockRender) return;
       var parent = this._renderobj || this._dataobj;
+      var xList = this._settings.layout === "x";
 
       if (id) {
         if (type == "paint" || type == "update") {
@@ -17440,10 +17824,17 @@
           if (cont) {
             var t = this._htmlmap[id] = this._toHTMLObject(data);
 
-            t.style.top = cont.style.top;
             t.style.position = "absolute";
-            t.style.left = 0;
-            t.style.width = "100%";
+
+            if (xList) {
+              t.style.left = cont.style.left;
+              t.style.top = 0;
+            } else {
+              t.style.width = "100%";
+              t.style.top = cont.style.top;
+              t.style.left = 0;
+            }
+
             insertBefore(t, cont);
             remove(cont);
             return;
@@ -17476,13 +17867,22 @@
         var count = this.data.count();
         var scroll = this.getScrollState();
         var box = offset(this._viewobj);
-        var top = Math.floor(scroll.y / this.type.height) - 2;
-        var bottom = Math.ceil((scroll.y + box.height) / this.type.height) + 2;
-        top = Math.max(0, top);
-        bottom = Math.min(count - 1, bottom + (isDrag ? source.length - 1 : 0));
+        var start;
+        var end;
+
+        if (xList) {
+          start = Math.floor(scroll.x / this.type.width) - 2;
+          end = Math.ceil((scroll.x + box.width) / this.type.width) + 2;
+        } else {
+          start = Math.floor(scroll.y / this.type.height) - 2;
+          end = Math.ceil((scroll.y + box.height) / this.type.height) + 2;
+        }
+
+        start = Math.max(0, start);
+        end = Math.min(count - 1, end + (isDrag ? source.length - 1 : 0));
         var html = [];
 
-        for (var i = top; i <= bottom; i++) {
+        for (var i = start; i <= end; i++) {
           var sid = this.data.order[i];
 
           if (isDrag && source.find(sid) !== -1) {
@@ -17493,7 +17893,7 @@
 
             if (!item) {
               this._run_load_next({
-                count: bottom - i + (this._settings.loadahead || 0),
+                count: end - i + (this._settings.loadahead || 0),
                 start: i
               });
 
@@ -17518,7 +17918,14 @@
         }
 
         parent.style.position = "relative";
-        parent.style.height = count * this.type.height + "px";
+
+        if (xList) {
+          parent.style.width = count * this.type.width + "px";
+          parent.style.height = "100%";
+        } else {
+          parent.style.height = count * this.type.height + "px";
+        }
+
         var kids = this._html.childNodes;
 
         for (var _i = kids.length - 1; _i >= 0; _i--) {
@@ -17528,9 +17935,16 @@
 
           if (cid) {
             child.style.position = "absolute";
-            child.style.top = (top + _i) * this.type.height + "px";
-            child.style.left = 0;
-            child.style.width = "100%";
+
+            if (xList) {
+              child.style.left = (start + _i) * this.type.width + "px";
+              child.style.top = 0;
+            } else {
+              child.style.width = "100%";
+              child.style.top = (start + _i) * this.type.height + "px";
+              child.style.left = 0;
+            }
+
             parent.appendChild(child);
             this._htmlmap[cid] = child;
           }
@@ -17545,9 +17959,13 @@
       }
     },
     _run_load_next: function (conf) {
+      var start = conf.start;
       var count = Math.max(conf.count, this._settings.datafetch || this._settings.loadahead || 0);
-      if (this._maybe_loading_already(conf.count, conf.start)) return;
-      this.loadNext(count, conf.start);
+      if (this._maybe_loading_already(start, conf.count, {
+        start: start,
+        count: count
+      })) return;
+      this.loadNext(count, start);
     },
     _set_drop_area: function () {
       this.render(null, null, "drag-in");
@@ -17558,7 +17976,7 @@
     }
   };
 
-  var version = "10.1.0";
+  var version = "11.4.0";
   var name = "core";
 
   var errorMessage = "non-existing view for export";
@@ -17572,7 +17990,7 @@
     };
   }
 
-  function getHeaderText(view, header) {
+  function getHeaderText(view, header, filterHTML) {
     var text = header.text;
 
     if (header.contentId) {
@@ -17580,7 +17998,9 @@
       if (content && !content.type.$icon) text = content.getValue(true);
     }
 
-    return (text || "").toString().replace(/<[^>]*>/gi, "");
+    var res = (text || "").toString();
+    if (filterHTML) res = res.replace(/<[^>]*>/gi, "");
+    return res;
   }
 
   function getStyles(r, c, styles) {
@@ -17642,7 +18062,10 @@
     }
 
     if (options.ignore) for (var _i = columns.length - 1; _i >= 0; _i--) {
-      if (options.ignore[columns[_i].id]) columns.splice(_i, 1);
+      if (options.ignore[columns[_i].id]) {
+        if (options.frozenCols && options.frozenCols > _i) options.frozenCols--;
+        columns.splice(_i, 1);
+      }
     }
     if (options.id) scheme.push({
       id: "id",
@@ -17721,7 +18144,7 @@
       }];else record.header = [].concat(record.header);
 
       for (var _i4 = 0; _i4 < record.header.length; _i4++) {
-        record.header[_i4] = record.header[_i4] ? getHeaderText(view, record.header[_i4]) : "";
+        record.header[_i4] = record.header[_i4] ? getHeaderText(view, record.header[_i4], !!options.filterHTML) : "";
       }
 
       h_count = Math.max(h_count, record.header.length);
@@ -17733,7 +18156,7 @@
         }];else footer = [].concat(footer);
 
         for (var _i5 = 0; _i5 < footer.length; _i5++) {
-          footer[_i5] = footer[_i5] ? getHeaderText(view, footer[_i5]) : "";
+          footer[_i5] = footer[_i5] ? getHeaderText(view, footer[_i5], !!options.filterHTML) : "";
         }
 
         record.footer = footer;
@@ -17767,16 +18190,17 @@
     if (name) name = name.replace(/[/?\\<>:*|"]/g, "").substring(0, 150);
     return "".concat(name || "Data", ".").concat(extension);
   }
-  function getExportData(view, options, scheme) {
+  function getExportData(view, options, scheme, images) {
     var filterHTML = !!options.filterHTML;
     var htmlFilter = /<[^>]*>/gi;
     var data = [];
     var header, headers;
     var mode = options.export_mode;
+    var excel = mode == "excel";
 
-    if ((mode === "excel" || mode == "csv") && options.docHeader) {
+    if ((excel || mode == "csv") && options.docHeader) {
       data = [[(options.docHeader.text || options.docHeader).toString()], [""]];
-      if (mode === "excel" && options.docHeader.height) scheme.heights[0] = options.docHeader.height;
+      if (excel && options.docHeader.height) scheme.heights[0] = options.docHeader.height;
     }
 
     if (options.header !== false && scheme.length) {
@@ -17794,13 +18218,14 @@
           headers.push(header);
         }
 
-        if (mode == "excel" && view._columns && options.heights !== false && (view._headers[h] !== $active.barHeight || options.heights == "all")) scheme.heights[data.length] = view._headers[h];
+        if (excel && view._columns && options.heights !== false && (view._headers[h] !== $active.barHeight || options.heights == "all")) scheme.heights[data.length] = view._headers[h];
         if (mode !== "pdf") data[data.length] = headers;
       }
     }
 
     options.yCorrection = (options.yCorrection || 0) - data.length;
     var treeline = options.flatTree || options.plainOutput ? "" : "-";
+    var frozenRows = options.frozenRows;
     view.data.each(function (item, index) {
       if (!options.filter || options.filter(item)) {
         var reallyHidden = options.hidden && view.data._filter_order && view.getIndexById(item.id) == -1;
@@ -17821,12 +18246,19 @@
           var column = scheme[_i7],
               cell = null; //spreadsheet use muon to store data, get value via $getExportValue
 
-          if (view.$getExportValue) cell = view.$getExportValue(item.id, column.id, options);else {
+          if (view.$getExportValue) {
+            cell = view.$getExportValue(item.id, column.id, options);
+
+            if (_typeof(cell) == "object" && cell.image) {
+              images.push(cell.image);
+              cell = "";
+            }
+          } else {
             //datatable math
             var formula = void 0;
 
             if (options.math && item["$" + column.id] && item["$" + column.id].charAt(0) == "=") {
-              if (mode == "excel") formula = item["$" + column.id];else cell = item["$" + column.id];
+              if (excel) formula = item["$" + column.id];else cell = item["$" + column.id];
             }
 
             if (this._spans_pull) {
@@ -17850,7 +18282,7 @@
 
               if (typeof cell === "string" && mode === "csv") cell = cell.trim(); //for multiline data
 
-              if (typeof cell === "string" && (mode === "excel" || mode === "csv")) {
+              if (typeof cell === "string" && (excel || mode === "csv")) {
                 cell = cell.replace(/<br\s*\/?>/mg, "\n");
               }
             }
@@ -17860,12 +18292,13 @@
               value: cell
             };
           }
+
           line.push(cell);
         }
 
-        if (mode == "excel" && view._columns && options.heights !== false && (item.$height && item.$height !== $active.rowHeight || options.heights == "all")) scheme.heights[data.length] = item.$height || this.config.rowHeight;
+        if (excel && view._columns && options.heights !== false && (item.$height && item.$height !== $active.rowHeight || options.heights == "all")) scheme.heights[data.length] = item.$height || this.config.rowHeight;
         data.push(line);
-      }
+      } else if (frozenRows && frozenRows > index) options.frozenRows--;
     }, view, options.hidden);
 
     if (options.footer !== false) {
@@ -17880,12 +18313,12 @@
           footers.push(footer);
         }
 
-        if (mode == "excel" && view._columns && options.heights !== false && (view._footers[f] !== $active.barHeight || options.heights == "all")) scheme.heights[data.length] = view._footers[f];
+        if (excel && view._columns && options.heights !== false && (view._footers[f] !== $active.barHeight || options.heights == "all")) scheme.heights[data.length] = view._footers[f];
         if (mode !== "pdf") data.push(footers);
       }
     }
 
-    if (mode === "excel" && options.docFooter) {
+    if (excel && options.docFooter) {
       data = data.concat([[], [(options.docFooter.text || options.docFooter).toString()]]);
       if (options.docFooter.height) scheme.heights[data.length - 1] = options.docFooter.height;
     }
@@ -17926,28 +18359,27 @@
 
   var toCSV = function (id, options) {
     options = options || {};
-    var view = $$(id);
-    if (view && view.$exportView) view = view.$exportView(options);
-    assert(view, errorMessage);
-    if (!view) return Deferred.reject(errorMessage);
     options.export_mode = "csv";
-    exports.extend(options, {
-      filterHTML: true
-    });
-    var scheme = getExportScheme(view, options);
-    var result = getExportData(view, options, scheme);
-    var data = getCsvData(result, scheme);
-    var filename = getFileName(options.filename, "csv");
-    var blob = new Blob(["\uFEFF" + data], {
+    var view = $$(id);
+    var result;
+    if (view && view.$exportView) view = result = view.$exportView(options);
+    assert(view, errorMessage);
+    if (!view) return Deferred.reject(errorMessage); //$exportView returns array
+
+    if (!isArray(view)) {
+      exports.extend(options, {
+        filterHTML: true
+      });
+      result = getExportData(view, options, getExportScheme(view, options));
+    }
+
+    if (options.dataOnly) return result;
+    var blob = new Blob(["\uFEFF" + csv$1.stringify(result)], {
       type: "text/csv"
     });
-    if (options.download !== false) download(blob, filename);
+    if (options.download !== false) download(blob, getFileName(options.filename, "csv"));
     return Deferred.resolve(blob);
   };
-
-  function getCsvData(data) {
-    return csv$1.stringify(data);
-  }
 
   var font = {};
   var toPDF = function (id, options) {
@@ -18325,6 +18757,164 @@
     return clone$$1;
   }
 
+  // https://docs.sheetjs.com/docs/csf/features/formulae/#prefixed-future-functions
+  // Functions introduced in newer versions of Excel are prefixed with _xlfn. when stored in files.
+  // When writing formula expressions using these functions, the prefix is required for maximal compatibility:
+  // Broadest compatibility: XLSX.utils.sheet_set_array_formula(worksheet, "C1", "_xlfn.UNIQUE(A1:A3)", 1);
+  // Can cause errors in spreadsheet software: XLSX.utils.sheet_set_array_formula(worksheet, "C1", "UNIQUE(A1:A3)", 1);
+  // This list is growing with each Excel release.
+  var xlfnReplacements = {
+    "ACOT": "_xlfn.ACOT",
+    "ACOTH": "_xlfn.ACOTH",
+    "AGGREGATE": "_xlfn.AGGREGATE",
+    "ARABIC": "_xlfn.ARABIC",
+    "BASE": "_xlfn.BASE",
+    "BETA.DIST": "_xlfn.BETA.DIST",
+    "BETA.INV": "_xlfn.BETA.INV",
+    "BINOM.DIST": "_xlfn.BINOM.DIST",
+    "BINOM.DIST.RANGE": "_xlfn.BINOM.DIST.RANGE",
+    "BINOM.INV": "_xlfn.BINOM.INV",
+    "BITAND": "_xlfn.BITAND",
+    "BITLSHIFT": "_xlfn.BITLSHIFT",
+    "BITOR": "_xlfn.BITOR",
+    "BITRSHIFT": "_xlfn.BITRSHIFT",
+    "BITXOR": "_xlfn.BITXOR",
+    "BYCOL": "_xlfn.BYCOL",
+    "BYROW": "_xlfn.BYROW",
+    "CEILING.MATH": "_xlfn.CEILING.MATH",
+    "CEILING.PRECISE": "_xlfn.CEILING.PRECISE",
+    "CHISQ.DIST": "_xlfn.CHISQ.DIST",
+    "CHISQ.DIST.RT": "_xlfn.CHISQ.DIST.RT",
+    "CHISQ.INV": "_xlfn.CHISQ.INV",
+    "CHISQ.INV.RT": "_xlfn.CHISQ.INV.RT",
+    "CHISQ.TEST": "_xlfn.CHISQ.TEST",
+    "COMBINA": "_xlfn.COMBINA",
+    "CONCAT": "_xlfn.CONCAT",
+    "CONFIDENCE.NORM": "_xlfn.CONFIDENCE.NORM",
+    "CONFIDENCE.T": "_xlfn.CONFIDENCE.T",
+    "COT": "_xlfn.COT",
+    "COTH": "_xlfn.COTH",
+    "COVARIANCE.P": "_xlfn.COVARIANCE.P",
+    "COVARIANCE.S": "_xlfn.COVARIANCE.S",
+    "CSC": "_xlfn.CSC",
+    "CSCH": "_xlfn.CSCH",
+    "DAYS": "_xlfn.DAYS",
+    "DECIMAL": "_xlfn.DECIMAL",
+    "ECMA.CEILING": "_xlfn.ECMA.CEILING",
+    "ERF.PRECISE": "_xlfn.ERF.PRECISE",
+    "ERFC.PRECISE": "_xlfn.ERFC.PRECISE",
+    "EXPON.DIST": "_xlfn.EXPON.DIST",
+    "F.DIST": "_xlfn.F.DIST",
+    "F.DIST.RT": "_xlfn.F.DIST.RT",
+    "F.INV": "_xlfn.F.INV",
+    "F.INV.RT": "_xlfn.F.INV.RT",
+    "F.TEST": "_xlfn.F.TEST",
+    "FIELDVALUE": "_xlfn.FIELDVALUE",
+    "FILTERXML": "_xlfn.FILTERXML",
+    "FLOOR.MATH": "_xlfn.FLOOR.MATH",
+    "FLOOR.PRECISE": "_xlfn.FLOOR.PRECISE",
+    "FORECAST.ETS": "_xlfn.FORECAST.ETS",
+    "FORECAST.ETS.CONFINT": "_xlfn.FORECAST.ETS.CONFINT",
+    "FORECAST.ETS.SEASONALITY": "_xlfn.FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT": "_xlfn.FORECAST.ETS.STAT",
+    "FORECAST.LINEAR": "_xlfn.FORECAST.LINEAR",
+    "FORMULATEXT": "_xlfn.FORMULATEXT",
+    "GAMMA": "_xlfn.GAMMA",
+    "GAMMA.DIST": "_xlfn.GAMMA.DIST",
+    "GAMMA.INV": "_xlfn.GAMMA.INV",
+    "GAMMALN.PRECISE": "_xlfn.GAMMALN.PRECISE",
+    "GAUSS": "_xlfn.GAUSS",
+    "HYPGEOM.DIST": "_xlfn.HYPGEOM.DIST",
+    "IFNA": "_xlfn.IFNA",
+    "IFS": "_xlfn.IFS",
+    "IMCOSH": "_xlfn.IMCOSH",
+    "IMCOT": "_xlfn.IMCOT",
+    "IMCSC": "_xlfn.IMCSC",
+    "IMCSCH": "_xlfn.IMCSCH",
+    "IMSEC": "_xlfn.IMSEC",
+    "IMSECH": "_xlfn.IMSECH",
+    "IMSINH": "_xlfn.IMSINH",
+    "IMTAN": "_xlfn.IMTAN",
+    "ISFORMULA": "_xlfn.ISFORMULA",
+    "ISO.CEILING": "_xlfn.ISO.CEILING",
+    "ISOMITTED": "_xlfn.ISOMITTED",
+    "ISOWEEKNUM": "_xlfn.ISOWEEKNUM",
+    "LAMBDA": "_xlfn.LAMBDA",
+    "LET": "_xlfn.LET",
+    "LOGNORM.DIST": "_xlfn.LOGNORM.DIST",
+    "LOGNORM.INV": "_xlfn.LOGNORM.INV",
+    "MAKEARRAY": "_xlfn.MAKEARRAY",
+    "MAP": "_xlfn.MAP",
+    "MAXIFS": "_xlfn.MAXIFS",
+    "MINIFS": "_xlfn.MINIFS",
+    "MODE.MULT": "_xlfn.MODE.MULT",
+    "MODE.SNGL": "_xlfn.MODE.SNGL",
+    "MUNIT": "_xlfn.MUNIT",
+    "NEGBINOM.DIST": "_xlfn.NEGBINOM.DIST",
+    "NETWORKDAYS.INTL": "_xlfn.NETWORKDAYS.INTL",
+    "NORM.DIST": "_xlfn.NORM.DIST",
+    "NORM.INV": "_xlfn.NORM.INV",
+    "NORM.S.DIST": "_xlfn.NORM.S.DIST",
+    "NORM.S.INV": "_xlfn.NORM.S.INV",
+    "NUMBERVALUE": "_xlfn.NUMBERVALUE",
+    "PDURATION": "_xlfn.PDURATION",
+    "PERCENTILE.EXC": "_xlfn.PERCENTILE.EXC",
+    "PERCENTILE.INC": "_xlfn.PERCENTILE.INC",
+    "PERCENTRANK.EXC": "_xlfn.PERCENTRANK.EXC",
+    "PERCENTRANK.INC": "_xlfn.PERCENTRANK.INC",
+    "PERMUTATIONA": "_xlfn.PERMUTATIONA",
+    "PHI": "_xlfn.PHI",
+    "POISSON.DIST": "_xlfn.POISSON.DIST",
+    "QUARTILE.EXC": "_xlfn.QUARTILE.EXC",
+    "QUARTILE.INC": "_xlfn.QUARTILE.INC",
+    "QUERYSTRING": "_xlfn.QUERYSTRING",
+    "RANDARRAY": "_xlfn.RANDARRAY",
+    "RANK.AVG": "_xlfn.RANK.AVG",
+    "RANK.EQ": "_xlfn.RANK.EQ",
+    "REDUCE": "_xlfn.REDUCE",
+    "RRI": "_xlfn.RRI",
+    "SCAN": "_xlfn.SCAN",
+    "SEC": "_xlfn.SEC",
+    "SECH": "_xlfn.SECH",
+    "SEQUENCE": "_xlfn.SEQUENCE",
+    "SHEET": "_xlfn.SHEET",
+    "SHEETS": "_xlfn.SHEETS",
+    "SKEW.P": "_xlfn.SKEW.P",
+    "SORTBY": "_xlfn.SORTBY",
+    "STDEV.P": "_xlfn.STDEV.P",
+    "STDEV.S": "_xlfn.STDEV.S",
+    "SWITCH": "_xlfn.SWITCH",
+    "T.DIST": "_xlfn.T.DIST",
+    "T.DIST.2T": "_xlfn.T.DIST.2T",
+    "T.DIST.RT": "_xlfn.T.DIST.RT",
+    "T.INV": "_xlfn.T.INV",
+    "T.INV.2T": "_xlfn.T.INV.2T",
+    "T.TEST": "_xlfn.T.TEST",
+    "TEXTJOIN": "_xlfn.TEXTJOIN",
+    "UNICHAR": "_xlfn.UNICHAR",
+    "UNICODE": "_xlfn.UNICODE",
+    "UNIQUE": "_xlfn.UNIQUE",
+    "VAR.P": "_xlfn.VAR.P",
+    "VAR.S": "_xlfn.VAR.S",
+    "WEBSERVICE": "_xlfn.WEBSERVICE",
+    "WEIBULL.DIST": "_xlfn.WEIBULL.DIST",
+    "WORKDAY.INTL": "_xlfn.WORKDAY.INTL",
+    "XLOOKUP": "_xlfn.XLOOKUP",
+    "XOR": "_xlfn.XOR",
+    "TOROW": "_xlfn.TOROW",
+    "TOCOL": "_xlfn.TOCOL",
+    "TEXTSPLIT": "_xlfn.TEXTSPLIT",
+    "WRAPROWS": "_xlfn.WRAPROWS",
+    "WRAPCOLS": "_xlfn.WRAPCOLS",
+    "TAKE": "_xlfn.TAKE",
+    "DROP": "_xlfn.DROP",
+    "CHOOSEROWS": "_xlfn.CHOOSEROWS",
+    "CHOOSECOLS": "_xlfn.CHOOSECOLS",
+    "EXPAND": "_xlfn.EXPAND",
+    "SORT": "_xlfn.SORT",
+    "Z.TEST": "_xlfn.Z.TEST"
+  };
+
   var toExcel = function (id, options) {
     options = options || {};
     options.export_mode = "excel";
@@ -18341,13 +18931,15 @@
       assert(view, errorMessage); //$exportView returns array
 
       if (isArray(view)) views = views.concat(view);else if (view.data && view.data.pull) {
-        //spreadsheet and excelviewer require plain data output first
+        var images = []; //spreadsheet and excelviewer require plain data output first
+
         var scheme = getExportScheme(view, viewOptions);
         views.push({
           scheme: scheme,
-          exportData: getExportData(view, viewOptions, scheme),
+          exportData: getExportData(view, viewOptions, scheme, images),
           spans: viewOptions.spans ? getSpans(view, viewOptions) : [],
-          viewOptions: viewOptions
+          viewOptions: viewOptions,
+          images: images
         });
       }
     }
@@ -18365,17 +18957,22 @@
           Sheets: []
         }
       };
+      var images = [];
 
-      for (var _i = 0; _i < views.length; _i++) {
-        var _viewOptions = views[_i].viewOptions;
-        var _scheme = views[_i].scheme;
+      var _loop = function (_i) {
+        var viewOptions = views[_i].viewOptions;
+        var scheme = views[_i].scheme;
         var result = views[_i].exportData;
         var spans = views[_i].spans;
         var ranges = views[_i].ranges || [];
         var styles = views[_i].styles || [];
-        var data = getExcelData(result, _scheme, spans, styles, _viewOptions);
+        var freeze = views[_i].freeze;
+        var rowGroups = views[_i].rowGroups || [];
+        var columnGroups = views[_i].columnGroups || [];
+        var sheetSettings = views[_i].sheetSettings;
+        var data = getExcelData(result, scheme, spans, styles, freeze, rowGroups, columnGroups, sheetSettings, viewOptions);
 
-        var sname = (_viewOptions.name || "Data" + (_i + 1)).replace(/[*?:[\]\\/]/g, "").replace(/&/g, "&amp;").substring(0, 31); //avoid name duplication
+        var sname = (viewOptions.name || "Data" + (_i + 1)).replace(/[*?:[\]\\/]/g, "").replace(/&/g, "&amp;").substring(0, 31); //avoid name duplication
 
 
         var k = _i;
@@ -18384,27 +18981,54 @@
           sname = "Data" + ++k;
         }
 
+        if (views[_i].images) images.push(Deferred.all(views[_i].images).then(function (res) {
+          var regex = /data:image\/(png|jpg|jpeg);base64,/;
+          res = res.filter(function (image) {
+            return image;
+          });
+          data["!images"] = res.map(function (image) {
+            var type = image.data.match(regex)[1];
+            if (type == "jpeg") type = "jpg";
+            image.position.attrs = {
+              editAs: "oneCell"
+            };
+            return {
+              name: uid() + "." + type,
+              type: type,
+              data: image.data.replace(regex, ""),
+              opts: {
+                base64: true
+              },
+              position: image.position
+            };
+          });
+        }));
         wb.SheetNames.push(sname);
         wb.Sheets[sname] = data;
         wb.Workbook.Names = wb.Workbook.Names.concat(ranges);
         wb.Workbook.Sheets.push({
           state: views[_i].state || "visible"
         });
+      };
+
+      for (var _i = 0; _i < views.length; _i++) {
+        _loop(_i);
       }
-      /* global XLSX */
 
-
-      var xls = XLSX.write(wb, {
-        bookType: "xlsx",
-        bookSST: false,
-        type: "binary"
+      Deferred.all(images).then(function () {
+        /* global XLSX */
+        var xls = XLSX.write(wb, {
+          bookType: "xlsx",
+          bookSST: false,
+          type: "binary"
+        });
+        var filename = getFileName(options.filename, "xlsx");
+        var blob = new Blob([str2array(xls)], {
+          type: "application/xlsx"
+        });
+        if (options.download !== false) download(blob, filename);
+        defer.resolve(blob);
       });
-      var filename = getFileName(options.filename, "xlsx");
-      var blob = new Blob([str2array(xls)], {
-        type: "application/xlsx"
-      });
-      if (options.download !== false) download(blob, filename);
-      defer.resolve(blob);
       return defer;
     });
   };
@@ -18428,7 +19052,7 @@
   };
   var table = "_table";
 
-  function getExcelData(data, scheme, spans, styles, options) {
+  function getExcelData(data, scheme, spans, styles, freeze, rowGroups, columnGroups, sheetSettings, options) {
     var ws = {};
     var range = {
       s: {
@@ -18482,19 +19106,22 @@
           var column = scheme[C];
           if (column.type && !cell.t) cell.t = types[column.type] || "";
           if (column.format && !cell.z) cell.z = column.format;
+        } //prepare formula
+
+
+        if (isFormula) {
+          if (cell.v.ref) cell.F = cell.v.ref;
+          cell.f = addXlfnPrefix(cell.v.formula.substring(1));
+          cell.v = stringValue;
         } // set type based on cell's value
 
 
-        if (options.stubCells && !stringValue) cell.t = "z";else if (cell.v instanceof Date) {
+        if (options.stubCells && stringValue === "") cell.t = "z";else if (cell.v instanceof Date) {
           cell.t = cell.t || "n";
           cell.z = cell.z || XLSX.SSF[table][14];
           cell.v = excelDate(cell.v);
-        } else if (isFormula) {
-          if (!cell.t) cell.t = isNaN(stringValue) ? "s" : "n";
-          cell.f = cell.v.formula.substring(1);
-          cell.v = stringValue;
         } else if (!cell.t) {
-          if (typeof cell.v === "boolean") cell.t = "b";else if (typeof cell.v === "number" || parseFloat(cell.v) == cell.v) {
+          if (isFormula) cell.t = isNaN(stringValue) ? "s" : "n";else if (typeof cell.v === "boolean") cell.t = "b";else if (typeof cell.v === "number" || parseFloat(cell.v) == cell.v) {
             cell.v = cell.v * 1;
             cell.t = "n";
           } else {
@@ -18509,9 +19136,33 @@
 
     if (range.s.c < 10000000) ws["!ref"] = XLSX.utils.encode_range(range);
     ws["!rows"] = getRowHeights(scheme);
+    rowGroups.forEach(function (level, index$$1) {
+      if (!ws["!rows"][index$$1]) ws["!rows"][index$$1] = {};
+      ws["!rows"][index$$1].outlineLevel = level;
+    });
     ws["!cols"] = getColumnsWidths(scheme);
+    columnGroups.forEach(function (level, index$$1) {
+      if (!ws["!cols"][index$$1]) ws["!cols"][index$$1] = {};
+      ws["!cols"][index$$1].outlineLevel = level;
+    });
     if (spans.length) ws["!merges"] = spans;
+    if (freeze) ws["!freeze"] = {
+      xSplit: freeze.columns,
+      ySplit: freeze.rows,
+      topLeftCell: "".concat(indexToHeader(freeze.columns + 1)).concat(freeze.rows + 1),
+      state: "frozen",
+      activePane: freeze.rows && freeze.columns ? "bottomRight" : freeze.rows ? "bottomLeft" : "topLeft"
+    };
+    if (sheetSettings) ws["!settings"] = sheetSettings;
     return ws;
+  }
+
+  function indexToHeader(index$$1) {
+    var alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    var chars = alpha.length;
+    var quotient = Math.floor(--index$$1 / chars);
+    if (quotient > 0) return indexToHeader(quotient) + alpha[index$$1 % chars];
+    return alpha[index$$1 % chars];
   }
 
   function getRowHeights(scheme) {
@@ -18636,6 +19287,16 @@
     return wscols;
   }
 
+  var xlfnRegex = new RegExp("(^|[+\\-*/(=:,])(".concat(Object.keys(xlfnReplacements).map(function (func) {
+    return func.replace(/\./g, "\\.");
+  }).join("|"), ")(?=\\s*\\()"), "g");
+
+  function addXlfnPrefix(formula) {
+    return formula.replace(xlfnRegex, function (match, prefix, name) {
+      return prefix + xlfnReplacements[name];
+    });
+  }
+
   function editStop() {
     callEvent("onEditEnd", []);
   }
@@ -18758,6 +19419,9 @@
     },
     timeboard: {
       seconds: "Seconds"
+    },
+    colorboard: {
+      clear: "Remove color"
     }
   };
 
@@ -18791,7 +19455,7 @@
     dayStart: function (date) {
       return this.datePart(date, true);
     },
-    dateToStr: function (format, utc) {
+    dateToStr: function (format, utc, timezone) {
       if (typeof format == "function") return format;
 
       if (env.strict) {
@@ -18833,6 +19497,18 @@
                 str += wDate.toFixed(date.getHours());
                 str += ":" + wDate.toFixed(date.getMinutes());
                 str += ":" + wDate.toFixed(date.getSeconds());
+
+                if (timezone) {
+                  var offset = new Date().getTimezoneOffset();
+                  if (!offset) str += "Z";else {
+                    var sign = offset < 0 ? "+" : "-";
+                    offset = Math.abs(offset);
+                    var hours = Math.floor(offset / 60);
+                    var minutes = offset % 60;
+                    str += sign + (hours < 10 ? "0" : "") + hours + ":" + (minutes < 10 ? "0" : "") + minutes;
+                  }
+                } else if (utc) str += "Z";
+
                 return str;
               }
 
@@ -18917,7 +19593,18 @@
             str += "\"+wDate.toFixed(date.getHours())+\"";
             str += ":\"+wDate.toFixed(date.getMinutes())+\"";
             str += ":\"+wDate.toFixed(date.getSeconds())+\"";
-            if (utc === true) str += "Z";
+
+            if (timezone) {
+              var offset = new Date().getTimezoneOffset();
+              if (!offset) str += "Z";else {
+                var sign = offset < 0 ? "+" : "-";
+                offset = Math.abs(offset);
+                var hours = Math.floor(offset / 60);
+                var minutes = offset % 60;
+                str += sign + (hours < 10 ? "0" : "") + hours + ":" + (minutes < 10 ? "0" : "") + minutes;
+              }
+            } else if (utc) str += "Z";
+
             return str;
 
           default:
@@ -18930,7 +19617,7 @@
         return temp(v, i18n, wDate);
       };
     },
-    strToDate: function (format, utc) {
+    strToDate: function (format, utc, timezone) {
       if (typeof format == "function") return format;
       var mask = format.match(/%[a-zA-Z]/g);
       var splt = "var temp=date.split(/[\\s\\./\\-\\:\\,]+/g); if(!temp.join('')){return ''}";
@@ -18966,15 +19653,21 @@
               set[0] = (temp[i] || 0) * 1;
               if (set[0] < 30) set[0] += 2000;
             } else if (a == "%n" || a == "%m") set[1] = (temp[i] || 1) - 1;else if (a == "%M") set[1] = i18n.calendar.monthShort_hash[temp[i]] || 0;else if (a == "%F") set[1] = i18n.calendar.monthFull_hash[temp[i]] || 0;else if (a == "%j" || a == "%d") set[2] = temp[i] || 1;else if (a == "%g" || a == "%G" || a == "%h" || a == "%H") set[3] = temp[i] || 0;else if (a == "%a") set[3] = set[3] % 12 + ((temp[i] || "") == i18n.am[0] ? 0 : 12);else if (a == "%A") set[3] = set[3] % 12 + ((temp[i] || "") == i18n.am[1] ? 0 : 12);else if (a == "%i") set[4] = temp[i] || 0;else if (a == "%s") set[5] = temp[i] || 0;else if (a == "%S") set[6] = temp[i] || 0;else if (a == "%c") {
-              var reg = /(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)(\+.*|)/g;
+              var reg = /(\d{4})-?(\d{2})?-?(\d{2})?T?(\d{2})?:?(\d{2})?:?(\d{2})?[,|.]?(\d{3})?(Z|\+|-)?(\d{2})?:?(\d{2})?/;
               var res = reg.exec(date);
               set[0] = (res[1] || 0) * 1;
-              if (set[0] < 30) set[0] += 2000;
               set[1] = (res[2] || 1) - 1;
-              set[2] = res[3] || 1;
-              set[3] = res[4] || 0;
-              set[4] = res[5] || 0;
-              set[5] = res[6] || 0;
+              set[2] = (res[3] || 1) * 1;
+              set[3] = (res[4] || 0) * 1;
+              set[4] = (res[5] || 0) * 1;
+              set[5] = (res[6] || 0) * 1;
+              set[6] = (res[7] || 0) * 1;
+
+              if (timezone && res[8] && res[8] != "Z") {
+                var sign = res[8] == "-" ? -1 : 1;
+                var tzDifference = sign * ((res[9] || 0) * 60 + (res[10] || 0) * 1);
+                if (tzDifference) set[4] += tzDifference + new Date().getTimezoneOffset();
+              }
             }
           }
 
@@ -19039,15 +19732,7 @@
             break;
 
           case "%c":
-            splt += "var res = date.split('T');";
-            splt += "if(res[0]){ var d = res[0].split('-');";
-            splt += "set[0]= (d[0]||0)*1; if (set[0]<30) set[0]+=2000;";
-            splt += "set[1]= (d[1]||1)-1;";
-            splt += "set[2]= d[2]||1;}";
-            splt += "if(res[1]){ var t = res[1].split(':');";
-            splt += "set[3]= t[0]||0;";
-            splt += "set[4]= t[1]||0;";
-            splt += "set[5]= parseInt(t[2])||0;}";
+            splt += "\n\t\t\t\t\t\tconst reg = /(\\d{4})-?(\\d{2})?-?(\\d{2})?T?(\\d{2})?:?(\\d{2})?:?(\\d{2})?[,|.]?(\\d{3})?(Z|\\+|-)?(\\d{2})?:?(\\d{2})?/;\n\t\t\t\t\t\tconst res = reg.exec(date);\n\t\t\t\t\t\tset[0]= (res[1]||0)*1;\n\t\t\t\t\t\tset[1]= (res[2]||1)-1;\n\t\t\t\t\t\tset[2]= (res[3]||1)*1;\n\t\t\t\t\t\tset[3]= (res[4]||0)*1;\n\t\t\t\t\t\tset[4]= (res[5]||0)*1;\n\t\t\t\t\t\tset[5]= (res[6]||0)*1;\n\t\t\t\t\t\tset[6]= (res[7]||0)*1;\n\n\t\t\t\t\t\tif(".concat(timezone, " && res[8] && res[8] != \"Z\"){\n\t\t\t\t\t\t\tconst sign = res[8] == \"-\" ? -1 : 1;\n\t\t\t\t\t\t\tconst tzDifference = sign * ((res[9]||0)*60 + (res[10]||0)*1);\n\t\t\t\t\t\t\tif(tzDifference)\n\t\t\t\t\t\t\t\tset[4] += tzDifference + new Date().getTimezoneOffset();\n\t\t\t\t\t\t}");
             break;
 
           default:
@@ -19063,21 +19748,17 @@
       };
     },
     getISOWeek: function (ndate) {
-      if (!ndate) return false;
-      var nday = ndate.getDay();
+      if (!ndate) return false; // treating date as UTC to avoid shifts because of daylight saving time
 
-      if (nday === 0) {
-        nday = 7;
-      }
+      var dateUTC = new Date(Date.UTC(ndate.getFullYear(), ndate.getMonth(), ndate.getDate()));
+      var nday = dateUTC.getUTCDay() || 7;
+      var first_thursday = this.copy(dateUTC);
+      first_thursday.setUTCDate(dateUTC.getUTCDate() + (4 - nday));
+      var year_number = first_thursday.getUTCFullYear(); // year of the first Thursday
 
-      var first_thursday = new Date(ndate.valueOf());
-      first_thursday.setDate(ndate.getDate() + (4 - nday));
-      var year_number = first_thursday.getFullYear(); // year of the first Thursday
+      var ordinal_date = Math.floor((first_thursday.getTime() - Date.UTC(year_number, 0, 1)) / 86400000); //ordinal date of the first Thursday - 1 (so not really ordinal date)
 
-      var ordinal_date = Math.floor((first_thursday.getTime() - new Date(year_number, 0, 1).getTime()) / 86400000); //ordinal date of the first Thursday - 1 (so not really ordinal date)
-
-      var weekNumber = 1 + Math.floor(ordinal_date / 7);
-      return weekNumber;
+      return 1 + Math.floor(ordinal_date / 7);
     },
     getUTCISOWeek: function (ndate) {
       return this.getISOWeek(ndate);
@@ -19247,7 +19928,6 @@
       config = config || i18n;
       var initialValue = value;
       if (config.prefix) value = value.replace(config.prefix, "");
-      if (config.sufix) value = value.replace(config.sufix, "");
       var sign = 1;
 
       switch (config.minusPosition) {
@@ -19269,6 +19949,8 @@
           break;
       }
 
+      if (config.priceTemplate) value = value.replace(config.priceTemplate.replace("{obj}", ""), "");
+      if (config.sufix) value = value.replace(config.sufix, "");
       value = value.trim();
       var decimal = "";
 
@@ -19322,6 +20004,7 @@
       } else int_value = str[0];
 
       if (config.decimalSize || config.decimalOptional) str = int_value + (str[1] ? config.decimalDelimiter + str[1] : "");else str = int_value;
+      if (config.priceTemplate) str = template(config.priceTemplate)(str);
 
       if (sign) {
         switch (config.minusPosition) {
@@ -19386,42 +20069,18 @@
       i18n[key + "Date"] = wDate.strToDate(i18n[key], utc);
     }
 
-    var _price_format = template(i18n.price);
-
-    var _price_settings = i18n.priceSettings || i18n;
-
     i18n.intFormat = Number$1.numToStr({
       groupSize: i18n.groupSize,
       groupDelimiter: i18n.groupDelimiter,
-      decimalSize: 0
+      decimalSize: 0,
+      minusPosition: i18n.minusPosition,
+      minusSign: i18n.minusSign
     });
 
-    i18n.priceFormat = function (value) {
-      var sign = value < 0;
-      if (sign) value = Math.abs(value);
-      value = Number$1.format(value, _price_settings);
+    var _price_settings = copy(i18n.priceSettings || i18n);
 
-      if (sign) {
-        switch (_price_settings.minusPosition) {
-          case "before":
-            return _price_settings.minusSign + _price_format(value);
-
-          case "parentheses":
-            return _price_settings.minusSign[0] + _price_format(value) + _price_settings.minusSign[1];
-
-          case "after":
-            value += _price_settings.minusSign;
-            break;
-
-          case "inside":
-            value = _price_settings.minusSign + value;
-            break;
-        }
-      }
-
-      return _price_format(value);
-    };
-
+    _price_settings.priceTemplate = i18n.price;
+    i18n.priceFormat = Number$1.numToStr(_price_settings);
     i18n.numberFormat = Number$1.format;
   };
 
@@ -19577,7 +20236,8 @@
   };
   var modes = {
     portrait: true,
-    landscape: true
+    landscape: true,
+    auto: true
   };
 
   var print = function (id, options) {
@@ -20090,22 +20750,29 @@
     state.orientation = get_orientation();
 
     if (window.screen.orientation) {
-      event$1(window.screen.orientation, "change", orientation_handler);
-    } else event$1(window, "orientationchange", orientation_handler);
+      event(window.screen.orientation, "change", orientation_handler);
+    } else event(window, "orientationchange", orientation_handler);
   }
 
   function fullScreen() {
     if (!env.mobile) return;
     addMeta("viewport", "initial-scale=1, maximum-scale=1, user-scalable=no, shrink-to-fit=no");
     env.fastClick = true;
-    if (env.isMac) addMeta("apple-mobile-web-app-capable", "yes");else {
+
+    if (env.isMac) {
+      addMeta("apple-mobile-web-app-capable", "yes");
+      if (env.isIOS) addStyle("body.webix_full_screen{ touch-action: pan-x pan-y; }");
+    } else {
       addMeta("mobile-web-app-capable", "yes");
       addStyle("body.webix_full_screen{ overflow-y: auto; }");
     }
 
     var fix = function () {
-      var x = window.innerWidth;
-      var y = window.innerHeight;
+      // some browsers (e.g., Samsung Internet) return incorrect inner sizes, regardless of the delay we use
+      // innerWidth/innerHeight should always be lower than outerWidth/outerHeight respectively (in regular cases), so it's a fairly safe assumption to detect the correct screen sizes 
+      // if outerWidth/outerHeight is lower than innerWidth/innerHeight, then it most likely returns the correct screen width/height
+      var x = Math.min(window.innerWidth, window.outerWidth);
+      var y = Math.min(window.innerHeight, window.outerHeight);
 
       if (y) {
         document.body.style.height = y + "px";
@@ -20118,7 +20785,7 @@
 
     var onrotate = function () {
       state._freeze_resize = true;
-      delay(fix, null, [], 50);
+      delay(fix, null, [], 100);
     };
 
     attachEvent("onRotate", onrotate);
@@ -20199,17 +20866,20 @@
         this.getInputNode(node).value = value;
       },
       refresh: function (master, node, value) {
+        var _this = this;
+
         node.component = master._settings.id;
         master.registerFilter(node, value, this);
         node._comp_id = master._settings.id;
         if (value.value && this.getValue(node) != value.value) this.setValue(node, value.value);
         node.onclick = preventEvent;
-
-        _event(node, "keydown", this._on_key_down);
+        handleCompositionAwareInput(node, "keydown", function (e) {
+          return _this._on_key_down.call(node, e);
+        });
       },
       render: function (master, config) {
         if (this.init) this.init(config);
-        config.css = (config.css || "") + " webix_ss_filter";
+        config.css = appendCssClass(config.css, "webix_ss_filter");
         return "<input " + (config.placeholder ? "placeholder=\"" + config.placeholder + "\" " : "") + "type='text'>";
       },
       _on_key_down: function (e) {
@@ -20274,7 +20944,7 @@
       },
       render: function (master, config) {
         if (this.init) this.init(config);
-        config.css = (config.css || "") + " webix_ss_filter";
+        config.css = appendCssClass(config.css, "webix_ss_filter");
         return "";
       },
       _on_change: function () {
@@ -20315,7 +20985,7 @@
   datafilter.numberFilter = exports.extend({
     init: function (config) {
       config.prepare = function (value) {
-        var _this = this;
+        var _this2 = this;
 
         var equality = value.indexOf("=") != -1;
         var intvalue = this.format(value);
@@ -20330,7 +21000,7 @@
 
         if (compare && equality) {
           config.compare = function (a, b) {
-            return _this._equal(a, b) || compare(a, b);
+            return _this2._equal(a, b) || compare(a, b);
           };
         } else {
           config.compare = compare || this._equal;
@@ -20537,6 +21207,9 @@
     },
     timeboard: {
       seconds: "Sekunden"
+    },
+    colorboard: {
+      clear: "Farbe entfernen"
     }
   };
 
@@ -20658,6 +21331,9 @@
     },
     timeboard: {
       seconds: "segundos"
+    },
+    colorboard: {
+      clear: "Quitar color"
     }
   };
 
@@ -20677,7 +21353,7 @@
     //use number defaults
     calendar: {
       monthFull: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
-      monthShort: ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aôu", "Sep", "Oct", "Nov", "Déc"],
+      monthShort: ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"],
       dayFull: ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"],
       dayShort: ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"],
       hours: "Heures",
@@ -20770,6 +21446,9 @@
     },
     timeboard: {
       seconds: "secondes"
+    },
+    colorboard: {
+      clear: "Supprimer la couleur"
     }
   };
 
@@ -20891,6 +21570,9 @@
     },
     timeboard: {
       seconds: "secondi"
+    },
+    colorboard: {
+      clear: "Rimuovi colore"
     }
   };
 
@@ -21009,6 +21691,9 @@
     },
     timeboard: {
       seconds: "秒"
+    },
+    colorboard: {
+      clear: "色を削除"
     }
   };
 
@@ -21130,6 +21815,9 @@
     },
     timeboard: {
       seconds: "segundos"
+    },
+    colorboard: {
+      clear: "Remover cor"
     }
   };
 
@@ -21251,6 +21939,9 @@
     },
     timeboard: {
       seconds: "秒"
+    },
+    colorboard: {
+      clear: "移除颜色"
     }
   };
 
@@ -21275,13 +21966,13 @@
       minusSign: "-"
     },
     calendar: {
-      monthFull: ["Январь", "Февраль", "Март", "Апрель", "Maй", "Июнь", "Июль", "Август", "Сентябрь", "Oктябрь", "Ноябрь", "Декабрь"],
-      monthShort: ["Янв", "Фев", "Maр", "Aпр", "Maй", "Июн", "Июл", "Aвг", "Сен", "Окт", "Ноя", "Дек"],
+      monthFull: ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
+      monthShort: ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"],
       dayFull: ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"],
       dayShort: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
       hours: "Часы",
       minutes: "Минуты",
-      done: "Гoтовo",
+      done: "Готово",
       clear: "Очистить",
       today: "Сегодня"
     },
@@ -21340,7 +22031,7 @@
       unselectAll: "Сброс выбора"
     },
     message: {
-      ok: "OK",
+      ok: "ОК",
       cancel: "Отмена"
     },
     comments: {
@@ -21369,6 +22060,9 @@
     },
     timeboard: {
       seconds: "Секунды"
+    },
+    colorboard: {
+      clear: "Удалить цвет"
     }
   };
 
@@ -21487,6 +22181,9 @@
     },
     timeboard: {
       seconds: "Секунды"
+    },
+    colorboard: {
+      clear: "Выдаліць колер"
     }
   };
 
@@ -22081,17 +22778,43 @@
         this._cells[i].$setSize(width, height);
       }
 
+      var newSizes = [];
+      var dIndex = this._vertical_orientation ? 1 : 0;
+      var maxSizeIndex = this._vertical_orientation ? 3 : 1;
+      var maxSizeDelta = 0;
+
       for (var _i2 = 0; _i2 < auto.length; _i2++) {
         var index$$1 = auto[_i2].oldIndex;
         var _sizes = this._sizes[index$$1];
         var dx = Math.round(this._set_size_delta * _sizes[4] / this._set_size_gravity);
         this._set_size_delta -= dx;
         this._set_size_gravity -= _sizes[4];
-        if (this._vertical_orientation) height = dx;else {
-          width = dx;
-        }
+        var size = [];
+        size[dIndex] = dx;
+        size[1 - dIndex] = dIndex ? width : height;
+        newSizes.push(size); // check and apply size limit ( maxWidth / maxHeight )
 
-        auto[_i2].view.$setSize(width, height);
+        var maxSize = _sizes[maxSizeIndex];
+
+        if (maxSize > -1 && dx > maxSize) {
+          maxSizeDelta += dx - maxSize;
+          size[dIndex] = maxSize;
+        }
+      } // increase size of a cell without a size limit by maxSizeDelta
+
+
+      for (var _i3 = 0; _i3 < auto.length && maxSizeDelta; _i3++) {
+        var _index = auto[_i3].oldIndex;
+        var _sizes2 = this._sizes[_index];
+
+        if (_sizes2[maxSizeIndex] > newSizes[_i3][dIndex] + maxSizeDelta) {
+          newSizes[_i3][dIndex] += maxSizeDelta;
+          maxSizeDelta = 0;
+        }
+      }
+
+      for (var _i4 = 0; _i4 < auto.length; _i4++) {
+        auto[_i4].view.$setSize(newSizes[_i4][0], newSizes[_i4][1]);
       }
 
       state._child_sizing_active -= 1;
@@ -22311,8 +23034,16 @@
       callEvent("onResize", []);
     },
     _resizeChildren: function () {
-      var cx = Math.max(this._content_width, this._desired_size[0]);
-      var cy = Math.max(this._content_height, this._desired_size[2]);
+      var cx = this._content_width;
+      var cy = this._content_height; //  scroll "auto" case (converted to "xy")
+
+      if (this._settings.scroll === "xy") {
+        if (!this._scroll_y && this._desired_size[2] > cy) cx -= env.scrollSize;
+        if (!this._scroll_x && this._desired_size[0] > cx) cy -= env.scrollSize;
+      }
+
+      cx = Math.max(cx, this._desired_size[0]);
+      cy = Math.max(cy, this._desired_size[2]);
 
       this._body_cell.$setSize(cx, cy);
 
@@ -22683,10 +23414,11 @@
       }
     },
     _canCollapse: function (view) {
-      if (this._settings.multi === true || this._skin_render_collapse) return true; //can collapse only if you have other item to open
+      if (this._settings.multi === true || this._skin_render_collapse) return true; // can collapse only if you have other item to open
 
       for (var i = 0; i < this._cells.length; i++) {
-        if (view != this._cells[i] && !this._cells[i]._settings.collapsed && this._cells[i].isVisible() && !this._cells[i].$nospace) return true;
+        var cell = this._cells[i];
+        if (view !== cell && cell._collapsible && !cell._settings.collapsed && !cell._settings.hidden && !cell.$nospace) return true;
       }
 
       return false;
@@ -22727,6 +23459,7 @@
       this._viewobj.className += " webix_accordionitem";
       this._head_cell = this._body_cell = null;
       this._cells = true;
+      this._collapsible = true;
 
       this._bodyobj.setAttribute("role", "tabpanel");
 
@@ -22833,18 +23566,19 @@
       this.define("collapsed", !this._settings.collapsed);
     },
     collapsed_setter: function (value) {
-      if (this._settings.header === false) return; //use last layout element if parent is not known yet
+      if (this._settings.header === false) return; // use last layout element if parent is not known yet
 
       var parent = this.getParentView();
+      if (!parent) return value;
+      if (!value) this._expand();else {
+        if (parent._canCollapse(this)) this._collapse();else {
+          var success = 0;
 
-      if (parent) {
-        if (!value) this._expand();else {
-          if (parent._canCollapse(this)) this._collapse();else {
-            var success = 0;
-            if (parent._cells.length > 1) for (var i = 0; i < parent._cells.length; i++) {
+          if (parent._cells.length > 1) {
+            for (var i = 0; i < parent._cells.length; i++) {
               var sibl = parent._cells[i];
 
-              if (this != sibl && sibl.isVisible() && sibl.expand) {
+              if (this !== sibl && sibl._collapsible && sibl._settings.collapsed && !sibl._settings.hidden && sibl.expand) {
                 sibl.expand();
 
                 this._collapse();
@@ -22853,17 +23587,17 @@
                 break;
               }
             }
-            if (!success) return;
           }
-        }
-        this._settings.collapsed = value;
-        if (!value) parent._afterOpen(this);
-        this.refresh();
-        if (!state._ui_creation) this.resize();
-        parent.callEvent("onAfter" + (value ? "Collapse" : "Expand"), [this._settings.id]);
-        this._settings.$noresize = value;
-      }
 
+          if (!success) return;
+        }
+      }
+      this._settings.collapsed = value;
+      if (!value) parent._afterOpen(this);
+      this.refresh();
+      if (!state._ui_creation) this.resize();
+      parent.callEvent("onAfter" + (value ? "Collapse" : "Expand"), [this._settings.id]);
+      this._settings.$noresize = value;
       return value;
     },
     collapse: function () {
@@ -23006,20 +23740,20 @@
       }
 
       if (config.cursor) this._dragobj.style.cursor = this._originobj.style.cursor = this._viewobj.style.cursor = config.cursor;
-      this._moveev = event$1(node, env.mouse.move, this._onmove, {
+      this._moveev = event(node, env.mouse.move, this._onmove, {
         bind: this
       });
-      this._upev = event$1(document, env.mouse.up, this._onup, {
+      this._upev = event(document, env.mouse.up, this._onup, {
         bind: this
       });
 
       if (env.touch) {
-        this._moveev_t = event$1(node, env.touch.move, function (e) {
+        this._moveev_t = event(node, env.touch.move, function (e) {
           return _this._onmove(e, "touch");
         }, {
           passive: false
         });
-        this._upev_t = event$1(document, env.touch.up, this._onup, {
+        this._upev_t = event(document, env.touch.up, this._onup, {
           bind: this
         });
       }
@@ -23122,7 +23856,7 @@
 
         this._rsStart(e, cells[0]);
 
-        var handler = event$1(document, env[pointer].up, function (e) {
+        var handler = event(document, env[pointer].up, function (e) {
           eventRemove(handler);
           return _this2._rsUp(e);
         });
@@ -23510,7 +24244,7 @@
       return id;
     },
     _replace: function (view) {
-      if (!view._settings.borderless) {
+      if (!isArray(view) && !view._settings.borderless) {
         var settings = clone(this._settings._inner);
         view._settings._inner = settings;
         var style = view._viewobj.style;
@@ -24256,13 +24990,32 @@
     _rec_apply_settings: function (col, settings) {
       for (var i = 0; i < col.length; i++) {
         var element = col[i];
-        exports.extend(element, settings);
+
+        if (element.view) {
+          var _view = ui[element.view];
+          var prototype = _view.prototype;
+          if (Object.keys(prototype).length && prototype.getValue && prototype.setValue || _view.$protoWait && this._waiting_control(_view.$protoWait)) exports.extend(element, settings);
+        }
+
         var nextsettings = settings;
         if (element.elementsConfig) nextsettings = exports.extend(exports.extend({}, element.elementsConfig), settings);
-        var sub;
+        var sub = void 0;
         if (element.body) sub = [element.body];else sub = element.rows || element.cols || element.cells || element.body;
         if (sub) this._rec_apply_settings(sub, nextsettings);
       }
+    },
+    _waiting_control: function (waitFor, check) {
+      check = check || {};
+
+      for (var i = 0; i < waitFor.length; i++) {
+        if (waitFor[i].$protoWait) this._waiting_control(waitFor[i].$protoWait, check);else {
+          if (waitFor[i].getValue) check.getValue = true;
+          if (waitFor[i].setValue) check.setValue = true;
+        }
+        if (check.setValue && check.getValue) return true;
+      }
+
+      return false;
     },
     $getSize: function (dx, dy) {
       var sizes = layout.api.$getSize.call(this, dx, dy);
@@ -24690,13 +25443,20 @@
     "webix_f_id",
     on_click: {
       webix_property_check: function (ev) {
-        var id = this.locate(ev);
-        var item = this.getItem(id);
-        this.callEvent("onCheck", [id, item.value = !item.value]);
-        return false;
+        this._handle_checkbox_click(ev);
       }
     },
-    on_dblclick: {},
+    on_dblclick: {
+      webix_property_check: function (ev) {
+        this._handle_checkbox_click(ev);
+      }
+    },
+    _handle_checkbox_click: function (ev) {
+      var id = this.locate(ev);
+      var item = this.getItem(id);
+      this.callEvent("onCheck", [id, item.value = !item.value]);
+      return false;
+    },
     registerType: function (name, data) {
       if (!isUndefined(data.template)) this.on_render[name] = data.template;
       if (!isUndefined(data.editor)) this.on_edit[name] = data.editor;
@@ -24713,7 +25473,7 @@
 
         line.id = line.id || uid();
         line.label = line.label || "";
-        line.value = line.value || "";
+        line.value = isUndefined(line.value) ? line.type == "checkbox" ? false : "" : line.value;
         this._idToLine[line.id] = i;
 
         this._map_options(data[i]);
@@ -24853,14 +25613,19 @@
             var render = this.on_render[data.type];
             var post = "<div class='webix_property_label' style='" + height + "width:" + this._settings.nameWidth + "px'>" + data.label + "</div><div class='webix_property_value' style='" + height + "width:" + this._data_width + "px'>";
             var content = void 0;
+            var value = data.value;
+            var options = data.collection || data.options;
 
-            if (data.collection || data.options) {
-              content = data.template(data, this.type, data.value, data);
+            if (options) {
+              if (data.format) {
+                var item = value ? options.getItem(value) : null;
+                content = data.format(item ? item.value : value);
+              } else content = data.template(data, this.type, value, data);
             } else if (data.format) {
-              content = data.format(data.value);
-            } else content = data.value;
+              content = data.format(value);
+            } else content = value;
 
-            if (render) content = render.call(this, data.value, data);
+            if (render) content = render.call(this, value, data);
             html[i] = pre + post + content + "</div></div>";
           }
         }
@@ -25193,6 +25958,8 @@
       return html;
     },
     _timepicker_template: function (date) {
+      var sel = this.getSelectedDate(true);
+      if (sel) date.setFullYear(sel.getFullYear(), sel.getMonth(), sel.getDate());
       var timeFormat = this._settings.calendarTime || i18n.timeFormatStr;
       var clock = this._settings.timeIcon;
       var tpl = "";
@@ -25253,7 +26020,6 @@
       var s = this._settings;
       var start = s.weekNumber ? 1 : 0;
       var day = wDate.datePart(wDate.copy(bounds._start));
-      var weekNumber = wDate.getISOWeek(wDate.add(day, 2, "day", true));
       var html = "",
           focusable,
           sqSize;
@@ -25262,8 +26028,7 @@
         html += "<div class='webix_cal_row' role='row' style='height:" + heights[y] + "px;line-height:" + heights[y] + "px'>";
 
         if (start) {
-          // recalculate week number for the first week of a year
-          if (!day.getMonth() && day.getDate() < 7) weekNumber = wDate.getISOWeek(wDate.add(day, 2, "day", true));
+          var weekNumber = wDate.getISOWeek(wDate.add(day, 2, "day", true));
           html += "<div class='webix_cal_week_num' aria-hidden='true' style='width:" + widths[0] + "px'>" + weekNumber + "</div>";
         }
 
@@ -25292,7 +26057,6 @@
         }
 
         html += "</div>";
-        weekNumber++;
       }
 
       return html.replace("$webix_tabindex", focusable || s.master ? "-1" : "0");
@@ -25328,7 +26092,7 @@
       "-2": {
         _isBlocked: function (i) {
           var config = this._settings,
-              date = config.date,
+              date = this.getSelectedDate(true) || config.date,
               isBlocked = false;
           var minHour = config.minTime ? config.minTime[0] : 0;
           var maxHour = config.maxTime ? config.maxTime[0] + (config.maxTime[1] ? 1 : 0) : 24;
@@ -25357,7 +26121,7 @@
       "-1": {
         _isBlocked: function (i) {
           var config = this._settings,
-              date = config.date;
+              date = this.getSelectedDate(true) || config.date;
           var minHour = config.minTime ? config.minTime[0] : 0;
           var maxHour = config.maxTime ? config.maxTime[0] + (config.maxTime[1] ? 1 : 0) : 24;
           if (i < minHour || i >= maxHour) return true;
@@ -25418,6 +26182,30 @@
             var newdate = wDate.add(date, mode == "down" ? 1 : -1, "hour", true);
             if (date.getDate() === newdate.getDate()) return this._findActive(newdate, mode, calendar);
           }
+        },
+        _correctDate: function (date, calendar) {
+          var time = wDate.timePart(date);
+
+          if (date < calendar._settings.minDate) {
+            date = wDate.copy(calendar._settings.minDate);
+            date.setSeconds(time);
+          } else if (date > calendar._settings.maxDate) {
+            date = wDate.copy(calendar._settings.maxDate);
+            date.setSeconds(time);
+          }
+
+          var blocked = calendar._isDateBlocked(date);
+
+          if (blocked) {
+            var d = wDate.copy(date);
+
+            while (blocked && d.getMonth() == date.getMonth()) {
+              blocked = calendar._isDateBlocked(d);
+              if (blocked) wDate.add(d, 1, "day");else date = d;
+            }
+          }
+
+          return date;
         }
       },
       "0": {
@@ -25427,7 +26215,7 @@
           var newdate = date;
           if (mode === "pgup" || mode === "pgdown") newdate = wDate.add(date, mode === "pgdown" ? 1 : -1, "month");else if (mode === "bottom") newdate = new Date(date.getFullYear(), date.getMonth() + 1, 0);else if (mode === "top") newdate = new Date(date.setDate(1));else if (mode === "left" || mode === "right") newdate = wDate.add(date, mode === "right" ? 1 : -1, "day");else if (mode === "up" || mode === "down") newdate = wDate.add(date, mode === "down" ? 1 : -1, "week");
           if (!calendar._checkDate(newdate)) newdate = calendar._findActive(date, mode);
-          if (newdate) calendar.selectDate(newdate, true, false, "user");
+          if (newdate) calendar._selectDate(newdate, false, "user");
           return "webix_cal_day";
         }
       },
@@ -25437,7 +26225,7 @@
           var date = this.getVisibleDate();
           date.setMonth(i);
 
-          var blocked = this._settings.blockDates && this._settings.blockDates.call(this, date);
+          var blocked = this._isDateBlocked(date, 1);
 
           var min = this._settings.minDate,
               max = this._settings.maxDate,
@@ -25462,6 +26250,17 @@
             date = wDate.copy(calendar._settings.minDate);
           } else if (date > calendar._settings.maxDate) {
             date = wDate.copy(calendar._settings.maxDate);
+          }
+
+          var blocked = calendar._isDateBlocked(date);
+
+          if (blocked) {
+            var d = wDate.copy(date);
+
+            while (blocked && d.getMonth() == date.getMonth()) {
+              blocked = calendar._isDateBlocked(d);
+              if (blocked) wDate.add(d, 1, "day");else date = d;
+            }
           }
 
           return date;
@@ -25502,7 +26301,7 @@
           var date = this.getVisibleDate();
           date.setFullYear(i);
 
-          var blocked = this._settings.blockDates && this._settings.blockDates.call(this, date);
+          var blocked = this._isDateBlocked(date, 2);
 
           var min = this._settings.minDate;
           var max = this._settings.maxDate;
@@ -25516,6 +26315,17 @@
             date = wDate.copy(calendar._settings.minDate);
           } else if (date > calendar._settings.maxDate) {
             date = wDate.copy(calendar._settings.maxDate);
+          }
+
+          var blocked = calendar._isDateBlocked(date);
+
+          if (blocked) {
+            var d = wDate.copy(date);
+
+            while (blocked && d.getFullYear() == date.getFullYear()) {
+              blocked = calendar._isDateBlocked(d);
+              if (blocked) wDate.add(d, 1, "day");else date = d;
+            }
           }
 
           return date;
@@ -25859,12 +26669,29 @@
       return date;
     },
     _checkDate: function (date) {
-      var blockedDate = this._settings.blockDates && this._settings.blockDates.call(this, date);
+      var blockedDate = this._isDateBlocked(date);
 
       var minDate = this._settings.minDate;
       var maxDate = this._settings.maxDate;
       var outOfRange = minDate && date < minDate || maxDate && date >= wDate.add(maxDate, 1, "day", true);
       return !blockedDate && !outOfRange;
+    },
+    _isDateBlocked: function (date, zoom) {
+      var blockDates = this._settings.blockDates;
+      var blocked = blockDates && blockDates.call(this, date);
+
+      if (blocked && zoom) {
+        var d = wDate.copy(date);
+        var method = zoom == 1 ? "getMonth" : "getFullYear";
+        d.setDate(1);
+
+        while (blocked && d[method]() == date[method]()) {
+          blocked = blockDates.call(this, d);
+          wDate.add(d, 1, "day");
+        }
+      }
+
+      return blocked;
     },
     _findActive: function (date, mode) {
       var dir = mode === "top" || mode === "left" || mode === "pgup" || mode === "up" ? -1 : 1;
@@ -25953,8 +26780,8 @@
         return "<div class=\"webix_color_item\" style=\"background-color:".concat(obj.val, ";\"></div>");
       },
       palette: null,
-      height: 250,
       width: 260,
+      height: 250,
       cols: 11,
       rows: 10,
       minLightness: 0.15,
@@ -25979,6 +26806,17 @@
           value = this._settings.value;
           this.callEvent("onItemClick", [value, e]);
           if (value != oldvalue) this.callEvent("onSelect", [value]);
+        }
+
+        if (locate(e.target,
+        /*@attr*/
+        "webix_color_clear") || locate(node,
+        /*@attr*/
+        "webix_color_clear")) {
+          if (this._settings.value) {
+            this.setValue("", "user");
+            this.callEvent("onSelect", []);
+          }
         }
       }, this));
 
@@ -26027,6 +26865,16 @@
     },
     value_setter: function (value) {
       return this.$prepareValue(value);
+    },
+    clear_setter: function (value) {
+      var clearHeight = $active.buttonHeight - 4; // the default is always 250, regardless of 'Reset color' button
+
+      if (this._settings.height == this.defaults.height + (value ? 0 : clearHeight)) {
+        this.config.height = this.defaults.height + (value ? clearHeight : 0);
+        this.resize();
+      }
+
+      return value;
     },
     setValue: function (value, config) {
       value = this.$prepareValue(value);
@@ -26275,10 +27123,20 @@
       var firstRow = single$$1 ? palette[0] : palette;
       var deltaWidth = padding * 2 + padding * (firstRow.length - 1);
       var deltaHeight = padding * 2 + padding * (single$$1 ? palette.length - 1 : 0);
+      var html = "";
+      var clearHeight = 0;
+
+      if (this._settings.clear) {
+        clearHeight = $active.buttonHeight - 4;
+        html += "<div role=\"button\" tabindex=\"0\" style=\"height:".concat(clearHeight, "px;\" class=\"webix_color_clear\" ",
+        /*@attr*/
+        "webix_color_clear", "=\"true\"><span class='webix_icon wxi-clear-colors'></span>").concat(i18n.colorboard.clear, "</div>");
+      }
+
       var width = this.$width - deltaWidth,
-          height = this.$height - deltaHeight,
+          height = this.$height - deltaHeight - clearHeight,
           widths = [];
-      var html = "<div class=\"webix_color_palette ".concat("webix_palette_" + type, "\" role=\"rowgroup\">");
+      html += "<div class=\"webix_color_palette webix_palette_".concat(type, "\" role=\"rowgroup\">");
 
       for (var i = 0; i < firstRow.length; i++) {
         widths[i] = Math.floor(width / (firstRow.length - i));
@@ -26478,9 +27336,9 @@
       var passive = pointer === "touch" ? {
         passive: false
       } : null;
-      this._handle_drag_events = [event$1(document.body, env[pointer].move, function (e) {
+      this._handle_drag_events = [event(document.body, env[pointer].move, function (e) {
         return _this3._handle_move_process(e, pointer, line);
-      }, passive), event$1(document, env[pointer].up, function () {
+      }, passive), event(document, env[pointer].up, function () {
         return _this3._handle_move_stop(line);
       })];
       addCss(document.body, "webix_noselect");
@@ -26616,6 +27474,7 @@
     defaults: {
       template: function (obj, common) {
         var text = common.$renderInput(obj, common);
+        if (obj.popup) text = text.replace("<button", "<button aria-haspopup='true' aria-expanded='false'");
         if (obj.badge || obj.badge === 0) text = text.replace("</button>", "<span class='webix_badge'>" + obj.badge + "</span></button>");
         return "<div class='webix_el_box' style='width:" + obj.awidth + "px; height:" + obj.aheight + "px'>" + text + "</div>";
       },
@@ -26624,7 +27483,7 @@
       borderless: true
     },
     $renderInput: function (obj) {
-      return "<button type='button' " + (obj.popup ? "aria-haspopup='true'" : "") + " class='webix_button'>" + (obj.label || obj.value) + "</button>";
+      return "<button type='button' class='webix_button'>" + (obj.label || obj.value) + "</button>";
     },
     $init: function (config) {
       this._viewobj.className += " webix_control webix_el_" + (this.$cssName || this.name);
@@ -27011,6 +27870,16 @@
     _get_div_placeholder: function (obj) {
       var placeholder = obj ? obj.placeholder : this._settings.placeholder;
       return placeholder ? "<span class='webix_placeholder'>" + placeholder + "</span>" : "";
+    },
+    popup_setter: function (value) {
+      if (_typeof(value) === "object" && !value.name) {
+        var popup = ui(value);
+        value = popup._settings.id;
+
+        this._destroy_with_me.push(popup);
+      }
+
+      return value;
     }
   };
   var view$v = exports.protoUI(api$v, base$1.view, AutoTooltip, AtomRender, Settings, EventSystem);
@@ -27048,12 +27917,19 @@
     $render: function (config) {
       if (config.align === "right") this._dataobj.firstChild.style.textAlign = "right";
     },
+    getInputNode: function () {
+      return this._dataobj.firstChild;
+    },
     _set_inner_size: false,
     _set_default_css: function () {},
     _calc_size: function (config) {
-      var css = "webix_el_box webixlabel" + (this.queryView("toolbar", "parent") ? " webixtoolbarlabel" : "");
       config = config || this._settings;
-      if (config.autowidth) config.width = getTextSize(config.label, css).width;
+
+      if (config.autowidth) {
+        var toolbarCss = this.queryView("toolbar", "parent") ? " webixtoolbarlabel" : "";
+        var label = "<div class=\"webix_el_box ".concat(toolbarCss, "\">").concat(config.label, "</div>");
+        config.width = getTextSize(label, "webix_control webix_el_label ".concat(config.css || "")).width;
+      }
     }
   };
   var view$w = exports.protoUI(api$w, button$1.view);
@@ -27295,7 +28171,7 @@
         var node = this.getInputNode(); //attach onChange handler only for controls which do not manage blur on their own
         //for example - combo
 
-        if (!this.$onBlur) _event(node, "change", function () {
+        if (!this.$onBlur && node) _event(node, "change", function () {
           return _this._applyChanges("user");
         });
         if (c.suggest) $$(c.suggest).linkInput(this);
@@ -27336,7 +28212,7 @@
     },
     $init: function (config) {
       if (config.labelPosition == "top" && isUndefined(config.height) && this.defaults.height) // textarea
-        config.height = this.defaults.height + (config.label ? this._labelTopHeight : 0); // used in clear_setter
+        config.height = this.defaults.height + (config.label ? this._labelTopHeight : 0) + (config.axisTitles ? this._labelTopHeight : 0); // used in clear_setter
 
       if (!isUndefined(config.icon)) this._settings.icon = config.icon;
       if (this.$onBlur) this.attachEvent("onBlur", function () {
@@ -27454,6 +28330,9 @@
       if (message && (!config.bottomPadding || this._restorePadding)) {
         this._restorePadding = 1;
         config.bottomPadding = getTextSize(message, "webix_inp_bottom_label", this._get_input_width(config)).height;
+
+        this._setInputHeight();
+
         this.render();
         this.adjust();
         this.resize();
@@ -27483,17 +28362,21 @@
 
       if (base$1.api.$setSize.call(this, x, y)) {
         if (!x || !y) return;
+        if (config.labelPosition == "top") config.labelWidth = 0;else if (config.label) config.labelWidth = this._getLabelWidth(config.labelWidth, config.label, config.required);
 
-        if (config.labelPosition == "top") {
-          config.labelWidth = 0; // textarea
-
-          if (!config.inputHeight) this._inputHeight = this._content_height - (config.label ? this._labelTopHeight : 0) - (this.config.bottomPadding || 0);
-        } else {
-          if (config.label) config.labelWidth = this._getLabelWidth(config.labelWidth, config.label, config.required);
-          if (config.bottomPadding) config.inputHeight = this._content_height - this.config.bottomPadding;
-        }
+        this._setInputHeight();
 
         this.render();
+      }
+    },
+    _setInputHeight: function () {
+      if (!this.$renderTag) {
+        var config = this._settings;
+
+        if (config.labelPosition == "top") {
+          // textarea
+          if (!config.inputHeight) this._inputHeight = this._content_height - (config.label ? this._labelTopHeight : 0) - (config.bottomPadding || 0);
+        } else if (config.bottomPadding) config.inputHeight = this._content_height - this.config.bottomPadding;
       }
     },
     _get_input_width: function (config) {
@@ -27868,8 +28751,6 @@
     _optionsTemplate: function (id) {
       var config = this._settings;
 
-      this._check_options(config.options);
-
       var options = this._filterOptions(config.options);
 
       var active = this._getFirstActive();
@@ -27912,6 +28793,8 @@
       if (this._last_size && this.$getSize(0, 0)[2] != this._last_size[1]) this.resize();
     },
     $getSize: function (dx, dy) {
+      this._check_options(this._settings.options);
+
       var size = button$1.api.$getSize.call(this, dx, dy);
 
       if (!this._settings.autoheight) {
@@ -27953,6 +28836,7 @@
         "radio_id");
         option = this.getOption(id);
         inp[i].checked = id == value;
+        inp[i].checked ? inp[i].setAttribute("checked", "1") : inp[i].removeAttribute("checked");
         focusable = option && !option.disabled && (inp[i].checked || !value && option.id == active);
         inp[i].setAttribute("tabindex", focusable ? "0" : "-1");
         parentNode = inp[i] ? inp[i].parentNode : null;
@@ -28108,7 +28992,7 @@
 
       if (typeof value == "string" && value) {
         var formatDate = null;
-        if ((type == "month" || type == "year") && this._formatDate) formatDate = this._formatDate;else formatDate = timeMode ? i18n.parseTimeFormatDate : i18n.parseFormatDate;
+        if (this._formatDate) formatDate = this._formatDate;else formatDate = timeMode ? i18n.parseTimeFormatDate : i18n.parseFormatDate;
         value = formatDate(value);
       }
 
@@ -28163,7 +29047,10 @@
     },
     format_setter: function (value) {
       if (value) {
-        if (typeof value === "function") this._formatStr = value;else {
+        if (_typeof(value) == "object") {
+          this._formatStr = typeof value.get == "string" ? wDate.dateToStr(value.get) : value.get;
+          this._formatDate = typeof value.set == "string" ? wDate.strToDate(value.set) : value.set;
+        } else {
           this._formatStr = wDate.dateToStr(value);
           this._formatDate = wDate.strToDate(value);
         }
@@ -28214,12 +29101,7 @@
 
       if (this._settings.stringResult) {
         var formatStr = i18n.parseFormatStr;
-        if (timeMode) formatStr = i18n.parseTimeFormatStr;
-
-        if (this._formatStr && (type == "month" || type == "year")) {
-          formatStr = this._formatStr;
-        }
-
+        if (this._formatStr) formatStr = this._formatStr;else if (timeMode) formatStr = i18n.parseTimeFormatStr;
         if (this._settings.multiselect) return [].concat(value).map(function (a) {
           return a ? formatStr(a) : "";
         });
@@ -28340,14 +29222,17 @@
 
       if (value && value != oldvalue && !(nodeValue === "" && suggest.getItemText(value) !== "")) this.setValue(value, "user");else if (nodeValue === "") this.setValue("", "user");else if (this._revertValue) this._revertValue();
     },
-    suggest_setter: function (value) {
-      return this.options_setter(value);
+    suggest_setter: function (value, prop, config) {
+      return this.options_setter(value, prop, config);
     },
-    options_setter: function (value) {
+    options_setter: function (value, prop, config) {
       var _this = this;
 
-      value = this._suggest_config ? this._suggest_config(value) : value;
-      var suggest = this._settings.popup = this._settings.suggest = text.api.suggest_setter.call(this, value);
+      if (this._settings.suggest) $$(this._settings.suggest).destructor(); // optionWidth may not be accessible yet at this point due to how the settings are applied
+
+      if (!this._settings.optionWidth && config && config.optionWidth) this.define("optionWidth", config.optionWidth);
+      value = this._suggest_config ? this._suggest_config(value, config) : value;
+      var suggest = this._settings.popup = this._settings.options = this._settings.suggest = text.api.suggest_setter.call(this, value);
       var list = $$(suggest).getList();
       if (list) list.attachEvent("onAfterLoad", function () {
         return _this._reset_value();
@@ -28363,7 +29248,8 @@
       var value = this._settings.value;
 
       if (value) {
-        this.$setValue(value);
+        // update value only for unchanged input
+        if (this.getInputNode() && (this._settings.text === this.getText() || isUndefined(this._settings.text))) this.$setValue(value);
         if (this.getPopup().isVisible()) this.getPopup()._show_selection();
       }
     },
@@ -28728,23 +29614,25 @@
       var _this3 = this;
 
       if (this._skipSizing) return this._skipSizing = false;
+      var c = this._settings;
       var txt = this.getInputNode();
 
       var height = this._getTextHeight(txt.value, txt.offsetWidth);
 
       var padding = 2 * $active.inputPadding + 2 * $active.borderWidth;
-      height = Math.max(height + padding, this._settings.minHeight);
+      var labelPadding = c.label && c.labelPosition == "top" ? this._labelTopHeight : 0;
+      height = Math.max(height + padding + labelPadding, c.minHeight);
 
-      if (height > this._settings.maxHeight) {
+      if (height > c.maxHeight) {
         removeCss(this.$view, "webix_noscroll");
-        height = this._settings.maxHeight;
+        height = c.maxHeight;
       } else addCss(this.$view, "webix_noscroll", true);
 
       var topView = this.getTopParentView();
       clearTimeout(topView._template_resize_timer);
       topView._template_resize_timer = delay(function () {
-        if (_this3.config.height != height) {
-          _this3.config.height = height;
+        if (c.height != height) {
+          c.height = height;
           var caretPos = txt.selectionEnd;
           _this3._skipSizing = true;
           var value = text.api.getValue.call(_this3);
@@ -28824,7 +29712,7 @@
       });
     },
     $renderInput: function (obj) {
-      return "<button type='button' " + (obj.popup ? "aria-haspopup='true'" : "") + " class='webix_button'>" + obj.label + "</button>";
+      return "<button type='button' class='webix_button'>" + obj.label + "</button>";
     },
     $setValue: function (value) {
       var input = this.getInputNode();
@@ -29029,13 +29917,35 @@
       template: function (obj, common) {
         var id = common._handle_id = "x" + uid();
         var html = "";
-        var title = "<div class='webix_slider_title" + (obj.moveTitle ? " webix_slider_move" : "") + "'" + (!obj.moveTitle && obj.vertical ? " style='line-height:" + (obj.aheight - obj.inputPadding * 2) + "px;'" : "") + ">&nbsp;</div>";
+        var bothTitles = obj.axisTitles && obj.title;
+        var titleCss = "";
+        var titleStyle = "";
+
+        if (obj.vertical) {
+          titleStyle += "width:".concat(typeof obj.titleWidth === "number" ? "".concat(obj.titleWidth, "px") : "auto", ";");
+          if (!obj.moveTitle) titleStyle += "line-height:".concat(obj.aheight - obj.inputPadding * 2, "px;");
+
+          if (bothTitles) {
+            titleCss = " webix_slider_title_left";
+          }
+        }
+
+        titleStyle = titleStyle ? " style=\"".concat(titleStyle, "\"") : "";
+        var title = "<div class=\"webix_slider_title".concat(obj.moveTitle ? " webix_slider_move" : "").concat(titleCss, "\"").concat(titleStyle, ">&nbsp;</div>");
         var left = "<div class='webix_slider_left'>&nbsp;</div>";
         var right = "<div class='webix_slider_right'></div>";
         var handle = "<div class='webix_slider_handle' " +
         /*@attr*/
         "webix_disable_drag" + "='true' role='slider' aria-label='" + obj.label + (obj.title ? " " + obj.title(obj) : "") + "' aria-valuemax='" + obj.max + "' aria-valuemin='" + obj.min + "' aria-valuenow='" + obj.value + "' tabindex='0' id='" + id + "'>&nbsp;</div>";
-        if (obj.vertical) html = "<div class='webix_slider_box'>" + right + left + handle + "</div>" + title;else html = title + "<div class='webix_slider_box'>" + left + right + handle + "</div>";
+        var axisTitles = obj.axisTitles ? common._set_axis_titles(obj) : "";
+
+        if (obj.vertical) {
+          html = "<div class=\"webix_slider_vertical_wrap\"><div class='webix_slider_box'>".concat(right).concat(left).concat(handle, "</div>").concat(axisTitles, "</div>");
+          html = bothTitles ? "".concat(title).concat(html) : "".concat(html).concat(title);
+        } else {
+          html = title + "<div class='webix_slider_box'>" + left + right + handle + axisTitles + "</div>";
+        }
+
         return common.$renderInput(obj, html, id);
       }
     },
@@ -29045,6 +29955,43 @@
     title_setter: function (value) {
       if (typeof value == "string") return template(value);
       return value;
+    },
+    _set_axis_titles: function (obj) {
+      var axisTitles = "<div class=\"webix_slider_axis webix_axis_".concat(obj.vertical ? "vertical" : "horizontal", "\">");
+      var getTitle = typeof obj.axisTitles === "function" ? obj.axisTitles : function (v) {
+        return v;
+      };
+      var length = obj.max - obj.min;
+
+      for (var i = obj.min, count = obj.vertical ? length : 0; i <= obj.max; i += obj.step, obj.vertical ? count -= obj.step : count += obj.step) {
+        var _text = getTitle(i);
+
+        if (!_text && _text !== 0) continue;
+        var style = "";
+        var tsize = getTextSize(_text, "webix_view");
+        var percent = count / length;
+
+        var contHeight = this._get_content_height();
+
+        if (obj.vertical) {
+          var theight = tsize.height;
+          var centering = i === obj.min ? theight : count ? Math.round(theight / 2) : 0;
+          style = "top:".concat(Math.round((contHeight - this._sliderPadding * 2) * percent - centering + (count ? i === obj.min ? 10 : 5 : 0)), "px;");
+        } else {
+          var twidth = tsize.width;
+
+          var _centering = i === obj.max ? twidth : count ? Math.round(twidth / 2) : 0;
+
+          var width = this._get_input_width(obj);
+
+          style = "left:".concat(Math.round((width - this._sliderPadding * 2) * percent - _centering + (count ? 2 : 0)), "px;");
+        }
+
+        axisTitles += "<div class=\"webix_slider_axis_item\" style=\"".concat(style, "\">").concat(_text, "</div>");
+      }
+
+      axisTitles += "</div>";
+      return axisTitles;
     },
     _get_slider_handle: function () {
       return this.$view.querySelector(".webix_slider_handle");
@@ -29056,7 +30003,9 @@
 
       if (handle) {
         //view is rendered for sure
-        var size = config.vertical ? this._content_height : this._get_input_width(config); //width or height
+        var contHeight = this._get_content_height();
+
+        var size = config.vertical ? contHeight : this._get_input_width(config); //width or height
 
         var value = config.value % config.step ? Math.round(config.value / config.step) * config.step : config.value;
         var max = config.max - config.min;
@@ -29086,7 +30035,7 @@
       var config = this._settings;
 
       if (this._settings.title) {
-        var title = handle.parentNode[config.vertical ? "nextSibling" : "previousSibling"];
+        var title = this.$view.querySelector(".webix_slider_title");
         title.innerHTML = this._settings.title(this._settings, this);
 
         if (this._settings.moveTitle) {
@@ -29107,8 +30056,8 @@
       this._get_slider_handle().setAttribute("aria-valuenow", this._settings.value);
     },
     _safeValue: function (value, min, max) {
-      min = min ? min : this._settings.min;
-      max = max ? max : this._settings.max;
+      min = isUndefined(min) ? this._settings.min : min;
+      max = isUndefined(max) ? this._settings.max : max;
       return Math.min(Math.max(value, min), max);
     },
     refresh: function () {
@@ -29150,6 +30099,13 @@
         config.height = config.height || $active.vSliderHeight;
         this._viewobj.className += " webix_slider_vertical";
         this._sliderPadding = $active.vSliderPadding;
+        this.defaults.titleWidth = config.axisTitles ? 24 : "auto";
+      } else if (config.axisTitles) {
+        this.defaults.height = $active.inputHeight + ($name === "mini" || $name === "compact" ? 18 : 28);
+
+        if (config.labelPosition == "top" && isUndefined(config.height) && this.defaults.height) {
+          config.height = this.defaults.height + (config.label ? this._labelTopHeight : 0);
+        }
       }
     },
     $skin: function () {
@@ -29213,9 +30169,9 @@
       var passive = pointer === "touch" ? {
         passive: false
       } : null;
-      this._handle_drag_events = [event$1(document.body, env[pointer].move, function (e) {
+      this._handle_drag_events = [event(document.body, env[pointer].move, function (e) {
         return _this2._handle_move_process(e, pointer);
-      }, passive), event$1(document, env[pointer].up, function () {
+      }, passive), event(document, env[pointer].up, function () {
         return _this2._handle_move_stop();
       })];
       addCss(document.body, "webix_noselect");
@@ -29259,6 +30215,15 @@
       if (config.vertical) newvalue = max - newvalue;
       newvalue = Math.round((newvalue + 1 * config.min) / config.step) * config.step;
       return this._safeValue(newvalue);
+    },
+    _get_content_height: function () {
+      var config = this._settings;
+
+      if (config.vertical && config.labelPosition == "top") {
+        return this._content_height - this._labelTopHeight;
+      }
+
+      return this._content_height;
     },
     _init_onchange: function () {} //need not ui.text logic
 
@@ -29388,7 +30353,7 @@
           view: "popup",
           autofocus: false,
           width: 200
-        }, obj.tabbarPopup || {});
+        }, obj.tabbarPopup || {}, true);
         var body = exports.extend({
           view: "list",
           borderless: true,
@@ -29551,9 +30516,10 @@
       if (tab.css) className += " " + tab.css;
       if (config.tooltip) tooltip = " webix_t_id='" + tab.id + "'";
       width = tab.width || width;
-      html = "<div class=\"webix_item_tab" + className + "\" " +
+      html = "<div class=\"webix_item_tab".concat(className, "\" ") +
       /*@attr*/
-      "button_id=\"" + tab.id + "\" role=\"tab\" " + "aria-selected=\"" + (tab.id == config.value ? "true" : "false") + "\" tabindex=\"" + (!isDisabled && tab.id == config.value ? "0" : "-1") + "\" style=\"width:" + width + "px;\"" + (isDisabled ? " webix_disabled=\"true\"" : "") + tooltip + ">"; // a tab title
+      "button_id=\"".concat(tab.id, "\" role=\"tab\" ") + "aria-selected=\"".concat(tab.id == config.value ? "true" : "false", "\" tabindex=\"").concat(!isDisabled && tab.id == config.value ? "0" : "-1", "\"") + " style=\"width:".concat(width, "px;\" ").concat(isDisabled ? " webix_disabled=\"true\"" : "", " ").concat(tooltip, ">");
+      var closeIcon = tab.close || config.close; // a tab title
 
       if (this._tabTemplate) {
         var calcHeight = this._content_height - config.inputPadding * 2 - 2;
@@ -29564,11 +30530,12 @@
         }, tab);
         html += this._tabTemplate(temp);
       } else {
+        var closeCss = closeIcon ? "webix_item_tab_text_close" : "";
         var icon = tab.icon ? "<span class='webix_icon " + tab.icon + "'></span> " : "";
-        html += icon + tab.value;
+        html += "<div class=\"webix_item_tab_text ".concat(closeCss, "\">").concat(icon, " ").concat(tab.value, "</div>");
       }
 
-      if (!isDisabled && (tab.close || config.close)) html += "<span role='button' tabindex='0' aria-label='" + i18n.aria.closeTab + "' class='webix_tab_close webix_icon wxi-close'></span>";
+      if (!isDisabled && closeIcon) html += "<span role='button' tabindex='0' aria-label='" + i18n.aria.closeTab + "' class='webix_tab_close webix_icon wxi-close'></span>";
       html += "</div>";
       return html;
     },
@@ -29718,7 +30685,7 @@
       }
     },
     refresh: function () {
-      if (this._rendered_input) this.getInputNode().innerHTML = this._settings.value;
+      if (this._rendered_input) this.getInputNode().innerHTML = this._settings.value || "";
     },
     _execCommandOnElement: function (commandName) {
       var sel, selText;
@@ -29783,7 +30750,7 @@
     getValue: function () {
       var input = this.getInputNode();
       if (input) return input.innerHTML;
-      return this._settings.value;
+      return this._settings.value || "";
     }
   };
   var view$P = exports.protoUI(api$P, IdSpace, layout.view);
@@ -29820,7 +30787,8 @@
     $init: function (config) {
       var _this = this;
 
-      addCss(this._viewobj, this._listClassName + ((config.layout || this.defaults.layout) == "x" ? "-x" : ""));
+      var xList = (config.layout || this.defaults.layout) == "x";
+      addCss(this._viewobj, this._listClassName + (xList ? "-x" : ""));
       this.data.provideApi(this, true);
       this.data.attachEvent("onStoreUpdated", function (id, obj, mode) {
         if (!id || mode === "add" || mode === "delete") _this._auto_resize();
@@ -29830,6 +30798,8 @@
       });
 
       this._viewobj.setAttribute("role", "listbox");
+
+      if (isUndefined(this.type.width)) this.type.width = xList ? 200 : "auto";
     },
     dynamic_setter: function (value) {
       if (value) exports.extend(this, VRenderStack, true);
@@ -29946,7 +30916,6 @@
       template: function (obj) {
         return (obj.icon ? "<span class='webix_list_icon webix_icon " + obj.icon + "'></span>" : "") + obj.value + (obj.badge || obj.badge === 0 ? "<div class='webix_badge'>" + obj.badge + "</div>" : "");
       },
-      width: "auto",
       templateStart: template("<div " +
       /*@attr*/
       "webix_l_id" + "=\"#id#\" class=\"{common.classname()}\" style=\"width:{common.widthSize()}; height:{common.heightSize()}; overflow:hidden;\" {common.aria()}>"),
@@ -30256,7 +31225,7 @@
         this._skipSubmit = true;
       } else {
         //input hasn't scroll event
-        this.scrollEv = event$1(document, "selectionchange", function () {
+        this.scrollEv = event(document, "selectionchange", function () {
           if (_this.$view.contains(document.getSelection().focusNode)) _this._syncText();
         });
         this.attachEvent("onDestruct", function () {
@@ -30325,8 +31294,9 @@
 
         var highlightStyles = this._getHighlightNode().style;
 
+        var config = this._settings;
         highlightStyles.left = input.offsetLeft + "px";
-        highlightStyles.top = input.offsetTop + "px";
+        highlightStyles.top = (config.type == "text" && config.labelPosition == "top" ? this._labelTopHeight : 0) + input.offsetTop + "px";
         highlightStyles.height = input.getBoundingClientRect().height + "px";
       }
     },
@@ -30751,7 +31721,7 @@
           }, false, "user");
         });
       } else if (type == "colorboard") {
-        list.attachEvent("onItemClick", function (value) {
+        list.attachEvent("onSelect", function (value) {
           this.getParentView().setMasterValue({
             value: value
           }, false, "user");
@@ -30775,6 +31745,8 @@
       return 0;
     },
     linkInput: function (input) {
+      var _this = this;
+
       var node;
 
       if (input.getInputNode) {
@@ -30783,11 +31755,12 @@
         input.attachEvent("onInputResize", bind(this._resetPosition, this));
       } else node = toNode(input);
 
-      _event(node, "keydown", function (e) {
-        if ((node != document.body || this.isVisible()) && (input.config ? !input.config.readonly : !node.getAttribute("readonly"))) this._suggestions(e, node);
-      }, {
-        bind: this
-      });
+      if (input !== document.body) {
+        handleCompositionAwareInput(node, "keydown", function (e) {
+          var isReadonly = input.config ? input.config.readonly : node.getAttribute("readonly");
+          if (!isReadonly) _this._suggestions(e, node);
+        });
+      }
 
       if (input._getInputDiv) node = input._getInputDiv();
       node.setAttribute("aria-autocomplete", "list");
@@ -30831,7 +31804,9 @@
       if (backspace || del || ctrl && x) {
         var selStart = trg.selectionStart;
         var selEnd = trg.selectionEnd;
-        if (backspace && selStart == 0 || x && selStart == selEnd || del && selStart == (trg.value || trg.innerText).length) return;
+        var backspaceNothing = backspace && selStart == 0 && selStart == selEnd;
+        if (!backspaceNothing && !this._delayedBackspace) this._delayedBackspace = true;
+        if (backspaceNothing && !this._delayedBackspace || x && selStart == selEnd || del && selStart == (trg.value || trg.innerText).length) return;
       } // tab - hide popup and do nothing
 
 
@@ -30849,7 +31824,8 @@
       var contentEditable = trg.getAttribute("contentEditable") == "true" || trg.getAttribute("contentEditable") == "";
       if (isUndefined(trg.value) && !contentEditable) return;
       this._last_delay = delay(function () {
-        //focus moved to the different control, suggest is not necessary
+        delete this._delayedBackspace; //focus moved to the different control, suggest is not necessary
+
         if (!this._non_ui_mode && UIManager.getFocus() != $$(this._settings.master)) return;
         this._resolve_popup = true;
         var val = contentEditable ? trg.innerText : trg.value;
@@ -30926,7 +31902,11 @@
           list.showItem(list.getFirstId());
         }
       } else if (list.setValue) {
-        if (this._settings.master) value = $$(this._settings.master).$prepareValue(value);
+        if (this._settings.master) {
+          var master = $$(this._settings.master);
+          if (master._formatStr) value = master._settings.value;else value = master.$prepareValue(value);
+        }
+
         list.setValue(value, "auto");
       }
     },
@@ -30951,7 +31931,8 @@
       }
       if (visible) this.hide();else if (this._show_on_key_press) this.show(this._last_input_target);
     },
-    _escape_key: function () {
+    _escape_key: function (e) {
+      if (this.isVisible()) e.hidesuggest = true;
       return this.hide();
     },
     _tab_key: function () {
@@ -31491,12 +32472,14 @@
       return waitMap ? this._waitMap : this._map;
     },
     _getCallBack: function (prev) {
-      return bind(function () {
+      var _this = this;
+
+      return function () {
         if (typeof prev === "function") prev();
         google$1 = google$1 || window.google;
 
-        this._initMap.call(this);
-      }, this);
+        _this._initMap.call(_this);
+      };
     },
     render: function () {
       if (typeof window.google == "undefined" || typeof window.google.maps == "undefined") {
@@ -31507,7 +32490,7 @@
           var src = config.src || "//maps.google.com/maps/api/js";
           src += src.indexOf("?") === -1 ? "?" : "&";
           if (config.key) src += "&key=" + config.key;
-          if (config.libraries) src += "&libraries=" + config.libraries;
+          src += "&libraries=" + config.libraries;
           script$1.src = src;
           document.getElementsByTagName("head")[0].appendChild(script$1);
         }
@@ -31523,7 +32506,8 @@
         this._map = new google$1.maps.Map(this._contentobj, {
           zoom: c.zoom,
           center: new google$1.maps.LatLng(c.center[0], c.center[1]),
-          mapTypeId: google$1.maps.MapTypeId[c.mapType]
+          mapTypeId: google$1.maps.MapTypeId[c.mapType],
+          mapId: c.mapId
         });
 
         this._waitMap.resolve(this._map);
@@ -31547,15 +32531,17 @@
       return config;
     },
     layerType_setter: function (config) {
-      if (config == "heatmap") this.config.libraries = "visualization";
+      var _this2 = this;
+
+      if (config == "heatmap") this.config.libraries = "visualization";else if (config == "marker") this.config.libraries = "marker";
 
       if (this._layerApi[config]) {
         exports.extend(this, this._layerApi[config], true);
-        this.data.attachEvent("onStoreUpdated", bind(function () {
-          this._waitMap.then(bind(function () {
-            this.drawData.call(this, arguments);
-          }, this));
-        }, this));
+        this.data.attachEvent("onStoreUpdated", function (id, obj, mode) {
+          return _this2._waitMap.then(function () {
+            return _this2.drawData.call(_this2, id, obj, mode);
+          });
+        });
       }
 
       return config;
@@ -31571,10 +32557,12 @@
       if (this._map) google$1.maps.event.trigger(this._map, "resize");
     },
     $onLoad: function (data) {
+      var _this3 = this;
+
       if (!this._map) {
-        this._waitMap.then(bind(function () {
-          this.parse(data);
-        }, this));
+        this._waitMap.then(function () {
+          return _this3.parse(data);
+        });
 
         return true;
       }
@@ -31590,7 +32578,7 @@
               break;
 
             case "update":
-              item.$marker = this._getItemConfig(item);
+              item.$marker = this._getItemConfig(item, true);
               break;
 
             case "delete":
@@ -31615,23 +32603,31 @@
 
           this._map.setCenter(new google$1.maps.LatLng(item.lat, item.lng));
         },
-        _getItemConfig: function (item) {
-          var obj = {};
-
-          for (var i in item) {
-            obj[i] = item[i];
-          }
-
-          obj.position = new google$1.maps.LatLng(item.lat, item.lng);
-          obj.map = item.hidden ? null : this._map;
+        _getItemConfig: function (item, update) {
+          var config = {
+            position: {
+              lat: item.lat,
+              lng: item.lng
+            },
+            map: item.hidden ? null : this._map,
+            title: item.title || "",
+            gmpDraggable: item.draggable
+          };
           var marker = item.$marker;
 
           if (!marker) {
-            marker = new google$1.maps.Marker(obj);
+            if (this.config.template) config.content = this.config.template(item, google$1.maps.marker.PinElement);
+            marker = item.$marker = new google$1.maps.marker.AdvancedMarkerElement(config);
+            marker.id = item.id;
 
             this._events(marker);
           } else {
-            item.$marker.setMap(obj.map);
+            if (update) {
+              exports.extend(marker, config, true);
+              if (this.config.template) marker.content = this.config.template(item, google$1.maps.marker.PinElement);
+            }
+
+            item.$marker.setMap(config.map);
           }
 
           this.callEvent("onItemRender", [item]);
@@ -31643,7 +32639,7 @@
             map.callEvent("onItemClick", [this.id, this]);
           });
 
-          if (marker.getDraggable()) {
+          if (marker.gmpDraggable) {
             marker.addListener("dragend", function () {
               map._onDrag(this, true);
             });
@@ -31654,10 +32650,10 @@
         },
         _onDrag: function (marker, end) {
           var item = this.getItem(marker.id);
-          var pos = marker.getPosition();
+          var pos = marker.position;
           var ev = end ? "onAfterDrop" : "onDrag";
-          item.lat = pos.lat();
-          item.lng = pos.lng();
+          item.lat = pos.lat;
+          item.lng = pos.lng;
           this.callEvent(ev, [item.id, item]);
         }
       },
@@ -35540,19 +36536,19 @@
       return t;
     },
     _get_tooltip_data: function (t, e) {
-      var id = this.locate(e);
-      if (!id) return null;
-
       var active = this._getActiveSeries(e);
 
+      var activeIndex = active ? active.index : 0;
       var def = exports.extend({
         dx: 20,
         dy: 0,
         template: "{obj.value}",
         css: ""
-      }, this._series[active].tooltip || {
+      }, this._series[activeIndex].tooltip || {
         template: ""
       }, true);
+      var id = active ? active.itemId : this.locate(e);
+      if (!id) return null;
 
       TooltipControl._tooltip.define(def);
 
@@ -35565,10 +36561,16 @@
           offset$$1 = offset(this._contentobj._htmlmap),
           pos$$1 = pos(e),
           x = pos$$1.x - offset$$1.x,
-          y = pos$$1.y - offset$$1.y;
+          y = pos$$1.y - offset$$1.y,
+          series = this._settings.legend ? this._settings.legend.values : null;
       var selection;
 
       for (var i = 0; i < areas.length; i++) {
+        if (series) {
+          var index$$1 = areas[i].index;
+          if (series[index$$1] && series[index$$1].$hidden) continue;
+        }
+
         var a = areas[i].points;
 
         if (x <= a[2] && x >= a[0] && y <= a[3] && y >= a[1]) {
@@ -35578,7 +36580,7 @@
         }
       }
 
-      return selection ? selection.index : 0;
+      return selection;
     },
     hideSeries: function (series) {
       this.canvases[series].hideCanvas();
@@ -37613,7 +38615,7 @@
 
 
       this._list.$view.style.transition = "height 0.5s ease";
-      this._transitionEv = event$1(this._list.$view, "transitionend", function () {
+      this._transitionEv = event(this._list.$view, "transitionend", function () {
         if (env.$customScroll) temp$1.resize();
 
         _this.callEvent("onTransitionEnd", []);
@@ -38372,7 +39374,7 @@
           height = 0;
 
       for (var i = 0; i < c.length; i++) {
-        d.className = "webix_measure_size " + c[i].css;
+        d.className = "webix_view webix_measure_size " + c[i].css;
         d.style.width = c[i].width ? c[i].width + "px" : "auto";
         d.style.height = c[i].height ? c[i].height + "px" : "auto";
         d.innerHTML = c[i].text;
@@ -38471,7 +39473,12 @@
       });
       this.attachEvent("onMouseOut", function (e) {
         if (this._menu_was_activated() && this._settings.openAction == "click") return;
-        if (!this._child_menu_active && (!e.relatedTarget || !this.$view.contains(e.relatedTarget))) this._hide_sub_menu();
+
+        if (!this._child_menu_active && (!e.relatedTarget || !this.$view.contains(e.relatedTarget))) {
+          if (this._open_sub_menu && $$(this._open_sub_menu).$view.contains(e.relatedTarget)) return;
+
+          this._hide_sub_menu();
+        }
       });
     },
     sizeToContent: function () {
@@ -38969,7 +39976,7 @@
         this._animate[this._settings.position].hide.call(this, this._state); // hide popup
 
 
-        var tid = event$1(this.$view, env.transitionEnd, bind(function () {
+        var tid = event(this.$view, env.transitionEnd, bind(function () {
           this._hide_callback();
 
           eventRemove(tid);
@@ -39420,24 +40427,29 @@
       return value;
     },
     sizeTo: function (value, top, bottom) {
-      value = value - (top || 0) - (bottom || 0);
-      var width = this._settings.scrollSize;
+      var isHorizontal = this._settings.scroll === "x";
+      var availableSpace = isHorizontal ? value : value - (top || 0) - (bottom || 0); // calculate scrollbar size, set fixed size for dynamic scrollbars
 
-      if (!width && this._settings.scrollVisible && !env.$customScroll) {
-        this._viewobj.style.pointerEvents = "none";
-        width = 14;
+      var scrollSize = this._settings.scrollSize || (this._settings.scrollVisible && !env.$customScroll ? 14 : 0); // dynamic scrollbars
+      // check if the content fits and disable/enable pointer events accordingly
+
+      if (!this._settings.scrollSize && !env.$customScroll) {
+        var contentSize = isHorizontal ? this._settings.scrollWidth : this._settings.scrollHeight;
+        var contentFits = !contentSize || contentSize * this._settings.zoom <= availableSpace;
+        this._viewobj.style.pointerEvents = contentFits ? "none" : "auto";
       }
 
-      if (!width) {
-        this._viewobj.style.display = "none";
-      } else {
-        this._viewobj.style.display = "block";
-        if (top) this._viewobj.style.marginTop = top + "px";
-        this._viewobj.style[this._settings.scroll == "x" ? "width" : "height"] = Math.max(0, value) + "px";
-        this._viewobj.style[this._settings.scroll == "x" ? "height" : "width"] = width + "px";
+      this._viewobj.style.display = scrollSize ? "block" : "none";
+
+      if (scrollSize) {
+        if (!isHorizontal && top) this._viewobj.style.marginTop = top + "px";
+        this._viewobj.style[isHorizontal ? "width" : "height"] = Math.max(0, availableSpace) + "px";
+        this._viewobj.style[isHorizontal ? "height" : "width"] = scrollSize + "px"; // adjust dynamic scrollbar position
+
+        if (this._viewobj.style.position === "absolute") this._viewobj.style.bottom = (bottom || 0) + "px";
       }
 
-      this._last_set_size = value;
+      this._last_set_size = availableSpace;
     },
     getScroll: function () {
       return Math.round(this._settings.scrollPos * this._settings.zoom);
@@ -39512,24 +40524,57 @@
       this.callEvent("onScroll", [this.getScroll()]);
     },
     activeArea: function (area, x_mode) {
+      var _this2 = this;
+
       this._x_scroll_mode = x_mode;
 
       _event(area, "wheel", this._on_wheel, {
         bind: this,
+        passive: false
+      }); // workaround: show dynamic scrollbars when hovering over the active area
+
+
+      var throttled;
+      var mousemoveEvent = new MouseEvent("mousemove", {
+        bubbles: true,
+        passive: false,
+        view: window
+      });
+
+      _event(area, "mousemove", function () {
+        if (env.scrollSize === 0 && !env.$customScroll) {
+          if (throttled) return;else {
+            _this2._viewobj.dispatchEvent(mousemoveEvent);
+
+            throttled = true;
+          }
+          setTimeout(function () {
+            return throttled = false;
+          }, 500);
+        }
+      }, {
         passive: false
       });
     },
     _on_wheel: function (e) {
       if (e.ctrlKey) return false;
       var dir = 0;
-      var step = e.deltaMode === 0 ? 30 : 1;
+      var step = e.deltaMode === 0 ? 30 : 1; // FF may produce an overly large scroll delta in lines
+      // set a hard limit for deltaMode 1 (lines), in case some other browser uses it too
+
+      var maxLines = 3;
+
+      var normalizeDir = function (delta) {
+        var dir = delta / step;
+        return e.deltaMode === 1 && Math.abs(dir) > maxLines ? Math.sign(dir) * maxLines : dir;
+      };
 
       if (e.deltaX && Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
         //x-scroll
-        if (this._x_scroll_mode && this._settings.scrollVisible) dir = (e.shiftKey ? e.deltaY : e.deltaX) / step;
+        if (this._x_scroll_mode && this._settings.scrollVisible) dir = normalizeDir(e.shiftKey ? e.deltaY : e.deltaX);
       } else {
         //y-scroll
-        if (!this._x_scroll_mode && this._settings.scrollVisible) dir = e.deltaY / step;
+        if (!this._x_scroll_mode && this._settings.scrollVisible) dir = normalizeDir(e.deltaY);
       } // Safari requires target preserving
       // (used in _check_rendered_cols of DataTable)
 
@@ -39939,9 +40984,10 @@
           }
         },
         _click_before_select: function (e, id) {
-          var preserve = e.ctrlKey || e.metaKey || this._settings.multiselect == "touch";
+          var c = this._settings;
+          var preserve = e.ctrlKey || e.metaKey || c.multiselect === "touch";
           var range = e.shiftKey;
-          if (!this._settings.multiselect && this._settings.select != "multiselect" && this._settings.select != "area") preserve = range = false;
+          if (!c.multiselect && c.select != "multiselect" && c.select !== "area") preserve = range = false;
 
           if (range && this._selected_areas.length) {
             var last = this._selected_areas[this._selected_areas.length - 1];
@@ -39959,7 +41005,9 @@
           if (editor && editor.$inline && !editor.getPopup) return; // restore focus
 
           var node = this.getItemNode(id);
-          if (node) node.focus();
+          if (node) node.focus({
+            preventScroll: true
+          });
         },
         _mapSelection: function (callback, column, row) {
           var cols = this._settings.columns; //selected columns only
@@ -40271,9 +41319,8 @@
         _selectRange: function (id, last) {
           this._extendAreaRange(id, last);
         },
-        _select: function (cell) {
-          //ctrl-selection is not supported yet, so ignoring the preserve flag
-          this.addSelectArea(cell, cell, false);
+        _select: function (cell, preserve) {
+          this.addSelectArea(cell, cell, preserve);
           return true;
         },
         _data_synced: function () {
@@ -40330,27 +41377,33 @@
         this._bs_position = offset(this._body);
         var pos$$1 = pos(e);
         this._bs_ready = [pos$$1.x - this._bs_position.x, pos$$1.y - this._bs_position.y];
+        this._bs_event_state = {
+          ctrlKey: !!e.ctrlKey,
+          metaKey: !!e.metaKey
+        };
 
         this._bs_handler_init(e.target, pointer);
+
+        if (env.isFF) preventEvent(e);
       }
     },
     _bs_handler_init: function (target, pointer) {
       var _this2 = this;
 
       if (pointer === "touch") {
-        this._bs_mm_handler = event$1(target, env[pointer].move, function (e) {
+        this._bs_mm_handler = event(target, env[pointer].move, function (e) {
           return _this2._bs_move(e, pointer);
         }, {
           passive: false
         });
-        this._bs_mu_handler = event$1(target, env[pointer].up, function (e) {
+        this._bs_mu_handler = event(target, env[pointer].up, function (e) {
           return _this2._bs_up(e);
         });
       } else {
-        this._bs_mm_handler = event$1(this._viewobj, env[pointer].move, function (e) {
+        this._bs_mm_handler = event(this._viewobj, env[pointer].move, function (e) {
           return _this2._bs_move(e, pointer);
         });
-        this._bs_mu_handler = event$1(document, env[pointer].up, function (e) {
+        this._bs_mu_handler = event(document, env[pointer].up, function (e) {
           return _this2._bs_up(e);
         });
       }
@@ -40365,11 +41418,12 @@
       this._bs_mm_handler = eventRemove(this._bs_mm_handler);
       this._bs_mu_handler = eventRemove(this._bs_mu_handler);
       removeCss(document.body, "webix_noselect");
+      delete this._bs_event_state;
       this._bs_ready = this._bs_progress = false;
       if (this._auto_scroll_delay) this._auto_scroll_delay = window.clearTimeout(this._auto_scroll_delay);
     },
     _update_block_selection: function () {
-      if (this._bs_progress) delay(this._bs_select, this, [false, false]);
+      if (this._bs_progress) delay(this._bs_select, this, [false, false, this._bs_event_state]);
     },
     _bs_select: function (mode, theend, e) {
       if (!this._bs_ready[2]) this._bs_ready[2] = this._locate_cell_xy(this._bs_ready[0], this._bs_ready[1]);
@@ -40492,6 +41546,8 @@
       }
     },
     _locate_cell_xy: function (x, y, isEndPoint) {
+      var handle = isEndPoint && this.$handleStart;
+      var dir = handle ? this._getHandleMoveDirection(x, y) : null;
       var inTopSplit = false,
           row = null,
           column = null;
@@ -40510,8 +41566,6 @@
       if (y < 0) y = 0;
       var cols = this._settings.columns;
       var rows = this.data.order;
-      var handle = isEndPoint && this.$handleStart;
-      var dir = handle ? this._getHandleMoveDirection(x, y) : null;
       var summ = 0;
       if (!handle || dir == "x") for (var i = 0; i < cols.length; i++) {
         summ += cols[i].width;
@@ -40581,15 +41635,42 @@
   };
 
   var Mixin$3 = {
+    _rs_init_flag: true,
     resizeRow_setter: function (value) {
       this._settings.scrollAlignY = false;
       this._settings.fixedRowHeight = false;
-      return this.resizeColumn_setter(value);
+
+      this._applyResizeHandlers(value, "row");
+
+      return value;
     },
     resizeColumn_setter: function (value) {
+      this._applyResizeHandlers(value, "column");
+
+      return value;
+    },
+    _applyResizeHandlers: function (value, type) {
       var _this = this;
 
-      if (value && this._rs_init_flag) {
+      if (!value) return;
+
+      if (value.icon) {
+        // resizer icons work for columns only
+        if (type !== "column") return;
+
+        _event(this._header, "pointerdown", function (e) {
+          return _this._handleResizerPointerDown(e, "header");
+        });
+
+        _event(this._footer, "pointerdown", function (e) {
+          return _this._handleResizerPointerDown(e, "footer");
+        });
+
+        this._renderResizers = true;
+      } else {
+        // backward compatibility, old resize logic (columns, rows)
+        if (!this._rs_init_flag) return;
+
         _event(this._viewobj, "mousemove", function (e) {
           return _this._rs_move(e);
         });
@@ -40604,10 +41685,187 @@
 
         this._rs_init_flag = false;
       }
-
-      return value;
     },
-    _rs_init_flag: true,
+    _handleResizerPointerDown: function (e, section) {
+      var _this2 = this;
+
+      var resizerElement = this._findResizerElement(e.target);
+
+      if (!resizerElement) return;
+
+      var columnIndex = this._getColumnIndexFromResizer(resizerElement);
+
+      if (columnIndex === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var column = this._columns[columnIndex];
+      if (!column || column.resize === false) return;
+      var liveResize = isUndefined(this._settings.resizeColumn.live) ? true : !!this._settings.resizeColumn.live;
+      this._activeResizer = {
+        columnIndex: columnIndex,
+        section: section,
+        startX: e.clientX,
+        startWidth: column.width,
+        resizerElement: resizerElement,
+        updateLoop: false,
+        lastEvent: null
+      }; // better tracking for edge cases (iframes)
+
+      if (this._viewobj.setPointerCapture) this._viewobj.setPointerCapture(e.pointerId); // create a resize marker
+      // not using resizearea due to pointer events (resizearea uses mouse/touch events)
+
+      if (!liveResize) {
+        var marker = create("div", {
+          "class": "webix_resize_marker"
+        });
+
+        this._viewobj.appendChild(marker);
+
+        this._activeResizer.marker = marker;
+        var resizerRect = resizerElement.getBoundingClientRect();
+
+        var containerRect = this._viewobj.getBoundingClientRect();
+
+        var markerStart = containerRect.left + (resizerRect.left - containerRect.left) + resizerRect.width / 2;
+
+        this._updateMarkerPos(markerStart);
+
+        this._activeResizer.markerStart = markerStart;
+      }
+
+      this._resizerMoveEv = event(document, "pointermove", function (e) {
+        return _this2._handleResizerPointerMove(e, liveResize);
+      });
+      this._resizerUpEv = event(document, "pointerup", function (e) {
+        return _this2._handleResizerPointerUp(e, liveResize);
+      });
+      this._viewobj.style.cursor = "col-resize";
+      addCss(document.body, "webix_noselect");
+      denySelect();
+    },
+    _updateMarkerPos: function (pos$$1) {
+      var rect = this._viewobj.getBoundingClientRect();
+
+      this._activeResizer.marker.style.left = pos$$1 - rect.left + "px";
+    },
+    _handleResizerPointerMove: function (e, liveResize) {
+      if (!this._activeResizer) return;
+
+      if (liveResize) {
+        this._activeResizer.lastEvent = {
+          clientX: e.clientX,
+          clientY: e.clientY
+        };
+
+        if (!this._activeResizer.updateLoop) {
+          this._activeResizer.updateLoop = true;
+
+          this._startResizeUpdateLoop();
+        }
+      } else {
+        var _this$_activeResizer = this._activeResizer,
+            startX = _this$_activeResizer.startX,
+            markerStart = _this$_activeResizer.markerStart;
+        var delta = e.clientX - startX;
+
+        this._updateMarkerPos(markerStart + delta);
+      }
+    },
+    _handleResizerPointerUp: function (e, liveResize) {
+      var _this3 = this;
+
+      if (!this._activeResizer) return;
+      if (this._viewobj.releasePointerCapture) this._viewobj.releasePointerCapture(e.pointerId);
+
+      if (liveResize) {
+        this._activeResizer.updateLoop = false;
+      } else {
+        remove(this._activeResizer.marker);
+      }
+
+      window.requestAnimationFrame(function () {
+        return _this3._applyResize(e.clientX, true);
+      });
+    },
+    _startResizeUpdateLoop: function () {
+      var _this4 = this;
+
+      if (!this._activeResizer || !this._activeResizer.updateLoop) return;
+      var lastEvent = this._activeResizer.lastEvent;
+      if (lastEvent) this._applyResize(lastEvent.clientX, false);
+      window.requestAnimationFrame(function () {
+        return _this4._startResizeUpdateLoop();
+      });
+    },
+    _applyResize: function (currentX, isFinalized) {
+      if (!this._activeResizer) return;
+
+      var newWidth = this._calculateResizeWidth(currentX);
+
+      var columnIndex = this._activeResizer.columnIndex;
+      var column = this._columns[columnIndex];
+      if (!column || newWidth === null) return;
+      delete column.fillspace;
+      delete column.adjust;
+      if (isFinalized) this._activeResizer = null;
+
+      this._setColumnWidth(columnIndex, newWidth, true, true);
+
+      this._updateColsSizeSettings();
+
+      if (isFinalized) {
+        eventRemove(this._resizerMoveEv);
+        eventRemove(this._resizerUpEv);
+        this._viewobj.style.cursor = "";
+        removeCss(document.body, "webix_noselect");
+        allowSelect();
+      }
+    },
+    _calculateResizeWidth: function (currentX) {
+      if (!this._activeResizer) return null;
+      var _this$_activeResizer2 = this._activeResizer,
+          startX = _this$_activeResizer2.startX,
+          columnIndex = _this$_activeResizer2.columnIndex,
+          startWidth = _this$_activeResizer2.startWidth;
+      var deltaX = currentX - startX;
+      var isRightSplit = this._settings.rightSplit && columnIndex >= this._rightSplit;
+      var adjustedDelta = isRightSplit ? -deltaX : deltaX;
+      return Math.max(20, startWidth + adjustedDelta);
+    },
+    _getColumnIndexFromResizer: function (resizer) {
+      var columnAttr = resizer.getAttribute("data-col");
+
+      if (columnAttr !== null) {
+        return parseInt(columnAttr, 10);
+      }
+
+      var node = resizer;
+
+      while (node && node !== this._viewobj) {
+        columnAttr = node.getAttribute("data-col");
+
+        if (columnAttr !== null) {
+          return parseInt(columnAttr, 10);
+        }
+
+        node = node.parentElement;
+      }
+
+      return null;
+    },
+    _findResizerElement: function (target) {
+      var node = target;
+
+      while (node && node !== this._viewobj) {
+        if (node.classList && node.classList.contains("webix_resizer")) {
+          return node;
+        }
+
+        node = node.parentElement;
+      }
+
+      return null;
+    },
     _rs_down: function (e) {
       // do not listen to mousedown of subview on master
       if (!this._rs_ready || this._settings.subview && this != $$(e.target)) return;
@@ -40621,7 +41879,7 @@
       allowSelect();
     },
     _rs_start: function () {
-      var _this2 = this;
+      var _this5 = this;
 
       if (this._rs_progress) return;
 
@@ -40651,7 +41909,7 @@
         cursor: (dir == "x" ? "col" : "row") + "-resize"
       });
       resize.attachEvent("onResizeEnd", function (pos$$1) {
-        return _this2._rs_end(pos$$1);
+        return _this5._rs_end(pos$$1);
       });
       this._rs_ready = false;
     },
@@ -40692,28 +41950,37 @@
       this._rs_ready = false;
       var mode = false;
       var node = e.target;
-      var config = this._settings; //we can't use node.className because there can be SVG (in SVG it is an SVGAnimatedString object)
 
-      var element_class = node.getAttribute("class") || ""; //ignore resize in case of drag-n-drop enabled
+      if (this._viewobj.contains(node)) {
+        var config = this._settings;
+        var in_body, in_header;
 
-      var in_body = element_class.indexOf("webix_cell") != -1;
-      if (in_body && config.drag) return this._mark_resize(mode);
-      var in_header = element_class.indexOf("webix_hcell") != -1;
+        while (!(node == this._viewobj || in_body || in_header)) {
+          //we can't use node.className because there can be SVG (in SVG it is an SVGAnimatedString object)
+          var element_class = node.getAttribute("class") || "";
+          in_body = element_class.indexOf("webix_cell") != -1;
+          in_header = element_class.indexOf("webix_hcell") != -1;
+          if (!(in_body || in_header)) node = node.parentElement;
+        } //ignore resize in case of drag-n-drop enabled
 
-      if (in_body || in_header) {
-        var _pos = posRelative(e);
 
-        var cell = this._locate(node);
+        if (in_body && config.drag) return this._mark_resize(mode);
 
-        mode = this._is_column_rs(cell, _pos, node, config.resizeColumn, in_body) || in_body && this._is_row_rs(cell, _pos, node, config.resizeRow);
+        if (in_body || in_header) {
+          var _pos = posRelative(e);
+
+          var cell = this._locate(node);
+
+          mode = this._is_column_rs(cell, _pos, node, config.resizeColumn, in_body) || in_body && this._is_row_rs(cell, _pos, node, config.resizeRow);
+        }
       } //mark or unmark resizing ready state
 
 
       this._mark_resize(mode);
     },
     _is_column_rs: function (cell, pos$$1, node, rColumn, in_body) {
-      // if resize is only within the header
-      if (!rColumn || in_body && rColumn.headerOnly) return false;
+      // if resize is only within the header or icon-based resize is enabled
+      if (!rColumn || in_body && rColumn.headerOnly || rColumn.icon) return false;
       var dx = node.offsetWidth;
       rColumn = rColumn.size ? rColumn.size : 3;
       var col, config;
@@ -40864,9 +42131,15 @@
           Touch._scroll_stat = Touch._get_sizes(Touch._scroll_node);
           Touch._scroll_stat.dy = this._dtable_height;
           Touch._scroll_master = this;
+          this._touch_scroll_pending = null;
         });
         this.attachEvent("onTouchEnd", function () {
           Touch._scroll_master = null;
+
+          if (this._touch_scroll_pending) {
+            window.cancelAnimationFrame(this._touch_scroll_pending);
+            this._touch_scroll_pending = null;
+          }
         });
         this.attachEvent("onAfterScroll", function (result) {
           //onAfterScroll may be triggered by some non-touch related logic
@@ -40874,36 +42147,63 @@
           this._scrollTop = 0;
           this._scrollLeft = 0;
 
-          this._sync_scroll(0, 0, "0ms");
+          this._sync_scroll(0, 0, "0ms"); // Remove preserved event target
 
-          this._scrollLeft = -result.e;
-          this._scrollTop = -result.f;
 
-          this._correctScrollSize();
+          if (this._touch_target) {
+            this._body.removeChild(this._touch_target);
 
-          this.render();
-
-          if (this._x_scroll) {
-            this._x_scroll._settings.scrollPos = -1;
-
-            this._x_scroll.scrollTo(this._scrollLeft);
-
-            this.callEvent("onScrollX", []);
+            this._touch_target = null;
           }
 
-          if (this._y_scroll) {
-            this._y_scroll._settings.scrollPos = -1;
-
-            this._y_scroll.scrollTo(this._scrollTop);
-
-            this.callEvent("onScrollY", []);
-          }
+          this._touch_scroll_and_render(result);
         });
+      },
+      _touch_scroll_and_render: function (result) {
+        this._scrollLeft = -result.e;
+        this._scrollTop = -result.f;
+
+        this._correctScrollSize();
+
+        this.render();
+
+        if (this._x_scroll) {
+          this._x_scroll._settings.scrollPos = -1;
+
+          this._x_scroll.scrollTo(this._scrollLeft);
+
+          this.callEvent("onScrollX", []);
+        }
+
+        if (this._y_scroll) {
+          this._y_scroll._settings.scrollPos = -1;
+
+          this._y_scroll.scrollTo(this._scrollTop);
+
+          this.callEvent("onScrollY", []);
+        }
       }
     },
     _sync_scroll: function (x, y, t) {
-      var diff = this._settings.prerender ? 0 : this._scrollTop;
+      var _this = this;
+
+      var prerender = this._settings.prerender;
+      var diff = prerender ? 0 : this._scrollTop;
+      var originalY = y;
       y += diff;
+
+      if (Touch._start_context && !prerender && !this._touch_target) {
+        // Preserve target so touchmove continues firing
+        var target = Touch._start_context.target; // Only preserve elements that would be destroyed by virtual re-rendering:
+        // only data items and their inner elements
+
+        if (this.locate(target)) {
+          this._touch_target = target;
+          target.style.display = "none";
+
+          this._body.appendChild(target);
+        }
+      }
 
       Touch._set_matrix(this._body.childNodes[1].firstChild, x, y, t);
 
@@ -40914,7 +42214,24 @@
       var smooth = t !== "0ms";
       if (this._x_scroll) this._x_scroll._sync(-x, smooth);
       if (this._y_scroll) this._y_scroll._sync(-y + diff, smooth);
-      this.callEvent("onSyncScroll", [x, y, t]);
+      this.callEvent("onSyncScroll", [x, y, t]); // For lazy rendering, update scroll position and trigger rendering during touch move
+
+      if (!prerender && t === "0ms" && Touch._scroll_master === this) {
+        this._scrollLeft = -x;
+        this._scrollTop = -originalY;
+
+        if (!this._touch_scroll_pending) {
+          this._touch_scroll_pending = window.requestAnimationFrame(function () {
+            _this._touch_scroll_pending = null;
+            var result = {
+              e: -_this._scrollLeft,
+              f: -_this._scrollTop
+            };
+
+            _this._touch_scroll_and_render(result);
+          });
+        }
+      }
     },
     _sync_y_scroll: function (y, t) {
       var x = -this.getScrollState().x;
@@ -41080,11 +42397,14 @@
         container.appendChild(d);
       }
 
+      var spanHeightMap = this._spans_pull ? this._calcSpanAutoHeight(id, d) : null;
       this.data.each(function (obj) {
         var height;
-        d.innerHTML = this._getValue(obj, config, 0);
-        var spans = this._spans_pull;
-        if (spans && spans[obj.id] && spans[obj.id][id]) height = this._calcSpanAutoHeight(obj.id, id, d);else height = d.scrollHeight;
+        if (spanHeightMap && spanHeightMap[obj.id]) height = spanHeightMap[obj.id];else {
+          var index$$1 = this.getIndexById(obj.id);
+          d.innerHTML = this._getValue(obj, config, index$$1);
+          height = d.scrollHeight;
+        }
         height = Math.max(height, this._settings.rowHeight, this._settings.minRowHeight || 0);
         height = Math.min(height, this._settings.maxRowHeight || 100000);
         obj.$height = first ? height : Math.max(height, obj.$height);
@@ -41455,13 +42775,19 @@
 
       this._addEditor(id, type);
 
-      if (type.getPopup) type.getPopup()._editorMaster = this._settings.id;
+      if (type.getPopup) {
+        var popup = type.getPopup();
+        popup.attachEvent("onHide", function () {
+          if (this._edit_active) this.show();
+        });
+        popup._editorMaster = this._settings.id;
+      }
+
       if (!type.$inline) type._editor_pos = this._sizeToCell(id, node, true);
       if (type.afterRender) type.afterRender();
 
       if (this._settings.liveValidation) {
-        _event(type.node, "keyup", this._bind_live_validation(id, this));
-
+        handleCompositionAwareInput(type.node, "keyup", this._bind_live_validation(id, this));
         this.validateEditor(id);
       }
 
@@ -41633,7 +42959,14 @@
 
         if (selection.length == 1) {
           var sel = selection[0];
-          if (this._settings.select == "row") sel.column = this._settings.columns[e.shiftKey ? 0 : this._settings.columns.length - 1].id;
+
+          if (this._settings.select == "row") {
+            var index = e.shiftKey ? 0 : this._settings.columns.length - 1;
+            sel.column = this._settings.columns[index].id;
+            if (this._item_clicked && this._item_clicked.row == sel.row) sel.column = this._item_clicked.column;
+            this._item_clicked = null;
+          }
+
           this.editNext(tab, sel);
           return false;
         }
@@ -42166,15 +43499,146 @@
         }
       }
     },
-    refreshColumns: function (columns) {
-      this._dtable_column_refresh = true;
+    _shouldKeepView: function (view) {
+      var columns = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : [];
+      var viewId = view.config.id; // protected views (headermenu, subviews) should not be removed
 
-      if (columns) {
-        this._clear_hidden_state();
-
-        this._filter_elements = {};
+      if (viewId === this._settings.headermenu || this._subViewStorage && this._subViewStorage[viewId]) {
+        return true;
       }
 
+      var _iterator = _createForOfIteratorHelper(columns),
+          _step;
+
+      try {
+        for (_iterator.s(); !(_step = _iterator.n()).done;) {
+          var column = _step.value;
+          // column options
+          // check if the collection has already been initialized and preserve it when needed
+          if (column.collection && column.collection.config && column.collection.config.id === viewId) return true;
+
+          if (isArray(column.header)) {
+            var _iterator2 = _createForOfIteratorHelper(column.header),
+                _step2;
+
+            try {
+              for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+                var item = _step2.value;
+                if (this._headerItemReferencesView(item, viewId)) return true;
+              }
+            } catch (err) {
+              _iterator2.e(err);
+            } finally {
+              _iterator2.f();
+            }
+          }
+
+          if (isArray(column.footer)) {
+            var _iterator3 = _createForOfIteratorHelper(column.footer),
+                _step3;
+
+            try {
+              for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+                var _item = _step3.value;
+                if (this._headerItemReferencesView(_item, viewId)) return true;
+              }
+            } catch (err) {
+              _iterator3.e(err);
+            } finally {
+              _iterator3.f();
+            }
+          }
+        }
+      } catch (err) {
+        _iterator.e(err);
+      } finally {
+        _iterator.f();
+      }
+
+      return false;
+    },
+    _headerItemReferencesView: function (item, viewId) {
+      if (!item) return false; // data collections
+
+      if (item.options && item.options.config && item.options.config.id === viewId) return true; // richselectFilter and excelFilter contain references to views
+
+      var view = $$(item.richselect || item.filter);
+      return view && view.config && view.config.id === viewId;
+    },
+    _getFullColumnsArray: function () {
+      var horder = this._hidden_column_order;
+      var hhash = this._hidden_column_hash;
+      var visibleCols = this._settings.columns;
+
+      if (!horder.length) {
+        return visibleCols;
+      }
+
+      var currentIds = {};
+
+      for (var i = 0; i < visibleCols.length; i++) {
+        currentIds[visibleCols[i].id] = true;
+      }
+
+      for (var id in hhash) {
+        if (hhash[id] && hhash[id].hidden) {
+          currentIds[id] = true;
+        }
+      }
+
+      var fullColumns = [];
+      var visibleIndex = 0;
+
+      for (var _i8 = 0; _i8 < horder.length; _i8++) {
+        var _id = horder[_i8];
+        if (!currentIds[_id]) continue;
+
+        if (hhash[_id] && hhash[_id].hidden) {
+          fullColumns.push(hhash[_id]);
+        } else {
+          if (visibleIndex < visibleCols.length) {
+            fullColumns.push(visibleCols[visibleIndex]);
+            visibleIndex++;
+          }
+        }
+      }
+
+      while (visibleIndex < visibleCols.length) {
+        fullColumns.push(visibleCols[visibleIndex]);
+        visibleIndex++;
+      }
+
+      return fullColumns;
+    },
+    refreshColumns: function (columns) {
+      var _this = this;
+
+      if (columns) {
+        columns = copy(columns, null, true); // clean up the config before using it (we may be reusing a previously initialized config to some extent)
+
+        this._clean_config_struct(columns);
+      } else {
+        // use new reference if it was changed
+        // otherwise rebuild the full columns array (visible + hidden)
+        columns = this._settings.columns !== this._columns ? this._settings.columns : this._getFullColumnsArray();
+      }
+
+      this._dtable_column_refresh = true;
+
+      if (this._destroy_with_me.length) {
+        this._destroy_with_me = this._destroy_with_me.filter(function (view) {
+          if (_this._shouldKeepView(view, columns)) return true;
+          view.destructor();
+          return false;
+        });
+      }
+
+      this._clear_hidden_state();
+
+      this._active_headers = {};
+      this._filter_elements = {};
+      this._collection_handlers = {};
+      this._has_active_headers = false;
       this._columns_pull = {}; //clear rendered data
 
       for (var i = 0; i < this._columns.length; i++) {
@@ -42183,14 +43647,15 @@
         col.attached = col.node = null;
       }
 
-      for (var _i8 = 0; _i8 < 3; _i8++) {
-        this._header.childNodes[_i8].innerHTML = "";
-        this._body.childNodes[_i8].firstChild.innerHTML = "";
+      for (var _i9 = 0; _i9 < 3; _i9++) {
+        this._header.childNodes[_i9].innerHTML = "";
+        this._footer.childNodes[_i9].innerHTML = "";
+        this._body.childNodes[_i9].firstChild.innerHTML = "";
       } //render new structure
 
 
-      this._columns = this.config.columns = columns || this.config.columns;
-      this._rightSplit = this._columns.length - (this.config.rightSplit || 0);
+      this._columns = this._settings.columns = columns;
+      this._rightSplit = this._columns.length - (this._settings.rightSplit || 0);
       this._dtable_fully_ready = 0;
 
       this._define_structure();
@@ -42354,13 +43819,32 @@
             var step = 1;
             if (mode == "pgup" || mode == "pgdown") step = this._pager ? this._pager.config.size : this.getVisibleCount(); //get new selection row
 
-            if (mode == "up" || mode == "pgup") _index -= step;else if (mode == "down" || mode == "pgdown") _index += step; //check that we in valid row range
+            if (mode == "up" || mode == "pgup") {
+              _index -= step;
+              this._nav_dir = "up";
+            } else if (mode == "down" || mode == "pgdown") {
+              _index += step;
+              this._nav_dir = "down";
+            } //check that we in valid row range
+
 
             if (_index < 0) _index = 0;
             if (_index >= this.data.order.length) _index = this.data.order.length - 1;
             details.step = step;
-            row = this.getIdByIndex(_index);
-            if (!row && this._settings.pager) this.showItemByIndex(_index);
+            row = this.getIdByIndex(_index); // row is not visible yet (paging and/or dynamic loading)
+
+            if (!row) {
+              this.showItemByIndex(_index);
+              this._sel_ctx = {
+                cell: cell,
+                index: _index,
+                column: column,
+                mode: mode,
+                details: details,
+                preserve: preserve,
+                dir: this._nav_dir
+              };
+            }
           }
         } else if (mode == "right" || mode == "left") {
           if (column && this.config.select != "row") {
@@ -42383,31 +43867,37 @@
           return;
         }
 
-        if (row) {
-          cell.row = row;
-          cell.column = column;
-          this.callEvent("onMoveSelection", [cell, mode, details]);
-          this.showCell(cell.row, cell.column);
-
-          if (!this.select) {
-            //switch on cell or row selection by default
-            exports.extend(this, this._selections._commonselect, true);
-            this._settings.select = this.open || this._subViewStorage ? "row" : "cell";
-            exports.extend(this, this._selections[this._settings.select], true);
-          }
-
-          cell.row = row;
-          cell.column = column;
-
-          if (preserve && this._settings.select == "area") {
-            var last = this._selected_areas[this._selected_areas.length - 1];
-
-            this._extendAreaRange(cell, last, mode, details);
-          } else this._select(cell, preserve);
-        }
+        this._moveSelection(cell, {
+          row: row,
+          column: column
+        }, mode, details, preserve);
       }
 
       return false;
+    },
+    _moveSelection: function (cell, pos$$1, mode, details, preserve) {
+      var row = pos$$1.row,
+          column = pos$$1.column;
+
+      if (row) {
+        cell.row = row;
+        cell.column = column;
+        this.callEvent("onMoveSelection", [cell, mode, details]);
+        this.showCell(cell.row, cell.column);
+
+        if (!this.select) {
+          //switch on cell or row selection by default
+          exports.extend(this, this._selections._commonselect, true);
+          this._settings.select = this.open || this._subViewStorage ? "row" : "cell";
+          exports.extend(this, this._selections[this._settings.select], true);
+        }
+
+        if (preserve && this._settings.select == "area") {
+          var last = this._selected_areas[this._selected_areas.length - 1];
+
+          this._extendAreaRange(cell, last, mode, details);
+        } else this._select(cell, preserve);
+      }
     },
     _getNextCtrlSelection: function (cell, mode) {
       var row = cell.row,
@@ -42930,11 +44420,6 @@
               header.colspan = colspan;
             }
 
-            if (header.rowspan) {
-              header.height = (header.height || _this.config.headerRowHeight) * header.rowspan;
-              header.rowspan = null;
-            }
-
             var hcell = {
               txt: header.rotate ? _this.getHeaderNode(column.id, h).innerHTML : header.text || (header.contentId ? _this.getHeaderContent(header.contentId).getValue() : ""),
               className: "webix_hcell " + "webix_" + group + "_cell " + (header.css || ""),
@@ -42949,6 +44434,24 @@
             };
             headerArray[h] = headerArray[h] || [];
             headerArray[h][cid] = hcell;
+          }
+        });
+        headerArray.forEach(function (row) {
+          var headers = row.filter(function (v) {
+            return v;
+          });
+          var rowspan = headers[0] && headers[0].span && headers[0].span.rowspan;
+
+          if (rowspan) {
+            var rowSpanHeaders = headers.filter(function (v) {
+              return v.span && v.span.rowspan && v.span.rowspan == rowspan;
+            });
+            var sameRowSpans = rowSpanHeaders.length == headers.length;
+            if (sameRowSpans) row = row.map(function (header) {
+              header.style.height = header.style.height.replace("px", "") * rowspan + "px";
+              header.span.rowspan = 1;
+              return header;
+            });
           }
         });
         if (group == "header") base[tid] = headerArray.concat(tableArray);else base[tid] = tableArray.concat(headerArray);
@@ -43049,6 +44552,7 @@
 
               var txt = _this2.getText(row, column);
 
+              if (txt === 0) txt += "";
               var className = _this2.getCss(row, column) + " " + (columns[c].css || "") + (_span ? " webix_dtable_span " + _span.css : "");
               var style = {
                 height: _span && _span.rowspan > 1 ? "auto" : (rowItem.$height || _this2.config.rowHeight) + "px",
@@ -43061,7 +44565,7 @@
                 span: _span
               });
 
-              if (txt || txt === 0) {
+              if (txt) {
                 rightRestriction = Math.max(colIndex + 1, rightRestriction);
                 bottomRestriction = Math.max(rowIndex + 1, bottomRestriction);
               }
@@ -43181,12 +44685,30 @@
           filterHTML: true
         });
       var mode = options.export_mode;
-      if (mode != "pdf" && mode != "excel" || options.dataOnly || !options.styles) return this;else {
+      if (mode != "pdf" && mode != "excel" || options.dataOnly || !(options.styles || options.freeze)) return this;else {
         //excel export with styles
         options.dataOnly = true;
         options.heights = isUndefined(options.heights) ? "all" : options.heights;
+        var freeze = mode == "excel" && options.freeze;
+
+        if (freeze) {
+          options.frozenRows = this.config.topSplit;
+          options.frozenCols = options.hidden ? this._hidden_split[0] || this.config.leftSplit : this.config.leftSplit;
+        }
+
         var data = mode == "pdf" ? toPDF(this, options) : toExcel(this, options);
-        data[0].styles = this._getExportStyles(options);
+
+        if (freeze) {
+          var viewOptions = data[0].viewOptions;
+          var rows = viewOptions.frozenRows;
+          var columns = viewOptions.frozenCols;
+          if (rows || columns) data[0].freeze = {
+            rows: rows ? rows - (viewOptions.yCorrection || 0) : 0,
+            columns: columns ? columns - (viewOptions.xCorrection || 0) : 0
+          };
+        }
+
+        if (options.styles) data[0].styles = this._getExportStyles(options);
         delete options.dataOnly;
         return data;
       }
@@ -43329,8 +44851,8 @@
           //px to pt conversion
           bold: cellStyle["font-weight"] != "normal" && cellStyle["font-weight"] != 400,
           italic: cellStyle["font-style"] == "italic",
-          underline: cellStyle["text-decoration-line"] == "line-through",
-          strikethrough: cellStyle["text-decoration-line"] == "underline",
+          underline: cellStyle["text-decoration-line"].indexOf("underline") != -1,
+          strikethrough: cellStyle["text-decoration-line"].indexOf("line-through") != -1,
           color: color.rgbToHex(cellStyle["color"]),
           textAlign: cellStyle["text-align"],
           whiteSpace: cellStyle["white-space"] == "normal",
@@ -43502,6 +45024,8 @@
     },
     on_context: {},
     $init: function (config) {
+      var _this = this;
+
       this.on_click = exports.extend({}, this.on_click);
       var html = "<div class='webix_ss_header' section='header'><div class='webix_hs_left'></div><div class='webix_hs_center'></div><div class='webix_hs_right'></div></div><div class='webix_ss_body'><div class='webix_ss_left'><div class='webix_ss_center_scroll'></div></div>";
       html += "<div class='webix_ss_center'><div class='webix_ss_center_scroll' role='rowgroup'></div></div>";
@@ -43529,6 +45053,8 @@
       this._filter_elements = {};
       this._sort_signs = {};
       this._sort_signs_order = [];
+      this._last_order = [];
+      this._last_sorted = {};
       this._header_height = this._footer_height = 0; //component can create new view
 
       this._destroy_with_me = [];
@@ -43551,7 +45077,37 @@
       this.attachEvent("onDestruct", this._clean_config_struct);
       this.attachEvent("onKeyPress", this._onKeyPress);
       this.attachEvent("onScrollY", this._adjust_rows);
+      this.attachEvent("onAfterLoad", function () {
+        // select target row after dyn. data loading (on key navigation)
+        if (_this._nav_dir && _this._sel_ctx) {
+          if (_this._sel_ctx.dir !== _this._nav_dir) return; // shifting nav direction mid-load
+
+          var _this$_sel_ctx = _this._sel_ctx,
+              cell = _this$_sel_ctx.cell,
+              index$$1 = _this$_sel_ctx.index,
+              column = _this$_sel_ctx.column,
+              mode = _this$_sel_ctx.mode,
+              details = _this$_sel_ctx.details,
+              preserve = _this$_sel_ctx.preserve;
+
+          var row = _this.getIdByIndex(index$$1);
+
+          _this._moveSelection(cell, {
+            row: row,
+            column: column
+          }, mode, details, preserve);
+
+          _this._nav_dir = _this._sel_ctx = null;
+        }
+      });
       callEvent("onDataTable", [this, config]);
+    },
+    columns_setter: function (value) {
+      var columns = copy(value, null, true);
+
+      this._clean_config_struct(columns);
+
+      return columns;
     },
     _render_initial: function () {
       this._scrollSizeX = this._scrollSizeY = env.scrollSize;
@@ -43562,13 +45118,13 @@
       this._render_initial = function () {};
     },
     _first_render: function () {
-      var _this = this;
+      var _this2 = this;
 
       this.data.attachEvent("onStoreLoad", function () {
-        return _this._refresh_any_header_content(true);
+        return _this2._refresh_any_header_content(true);
       });
       this.data.attachEvent("onSyncApply", function () {
-        return _this._refresh_any_header_content(true);
+        return _this2._refresh_any_header_content(true);
       });
       this.data.attachEvent("onStoreUpdated", bind(function () {
         return this.render.apply(this, arguments);
@@ -43580,26 +45136,28 @@
       this.render();
     },
     _delayRender: function (cell) {
-      var _this2 = this;
+      var _this3 = this;
 
       clearTimeout(this._renderDelay);
       this._renderDelay = delay(function (cell) {
-        _this2._renderDelay = 0;
+        _this3._renderDelay = 0;
 
-        if (!isUndefined(_this2._delayedLeftScroll)) {
-          _this2._setLeftScroll(_this2._delayedLeftScroll);
+        if (!isUndefined(_this3._delayedLeftScroll)) {
+          _this3._setLeftScroll(_this3._delayedLeftScroll);
 
-          delete _this2._delayedLeftScroll;
+          delete _this3._delayedLeftScroll;
         }
 
-        _this2.render(); //restore focus
+        _this3.render(); //restore focus
 
 
-        if (!_this2._settings.clipboard && cell) {
-          var node = _this2.getItemNode(cell);
+        if (!_this3._settings.clipboard && cell) {
+          var node = _this3.getItemNode(cell);
 
           if (node) node.focus();
         }
+
+        if (!_this3._active_load_next) _this3._nav_dir = _this3._sel_ctx = null;
       }, this, [cell]);
     },
     render: function (id, data, mode) {
@@ -43760,11 +45318,13 @@
       this._apply_headers();
     },
     _clean_config_struct: function () {
+      var columns = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : this._columns;
+
       //remove column technical info from the column
       //it allows to reuse the same config object for new grid
-      for (var i = 0; i < this._columns.length; i++) {
-        delete this._columns[i].attached;
-        delete this._columns[i].node;
+      for (var i = 0; i < columns.length; i++) {
+        delete columns[i].attached;
+        delete columns[i].node;
       }
     },
     _apply_headers: function () {
@@ -43969,86 +45529,188 @@
     _render_empty_hcell: function (height, css) {
       return "<div class='".concat(css, "' style='height:").concat(height, "px;'></div>");
     },
-    _render_subheader: function (start, end, width, name, heights) {
-      if (start == end) return "";
+    _render_subheader: function (area, name, heights) {
+      var areaBounds = {
+        left: {
+          start: 0,
+          end: this._settings.leftSplit,
+          width: this._left_width
+        },
+        center: {
+          start: this._settings.leftSplit,
+          end: this._rightSplit,
+          width: this._dtable_width
+        },
+        right: {
+          start: this._rightSplit,
+          end: this._columns.length,
+          width: this._right_width
+        }
+      };
+      var _areaBounds$area = areaBounds[area],
+          start = _areaBounds$area.start,
+          end = _areaBounds$area.end,
+          width = _areaBounds$area.width;
+      if (start === end) return "";
       var spans = "";
       var html = "<div style=\"background:inherit;width:".concat(width, "px;\">");
       var count = this._columns[0][name].length;
+      var resizerLocations = {}; // preprocess resizer locations for all header/footer cells
+
+      if (this._renderResizers) {
+        for (var i = start; i < end; i++) {
+          for (var j = 0; j < count; j++) {
+            var header = this._columns[i][name][j]; // left, right - process all columns
+            // center - process all columns except one
+
+            if (area !== "center" || i < end - 1) {
+              this._processResizerForCell(i, j, header, resizerLocations, {
+                name: name,
+                end: end,
+                count: count,
+                area: area
+              });
+            }
+          }
+        }
+      }
+
       var left = 0;
 
-      for (var i = start; i < end; i++) {
+      for (var _i5 = start; _i5 < end; _i5++) {
         var top = 0;
-        var _width = this._columns[i].width;
-        var abs = i == start ? "position:static;" : "position:absolute;top:".concat(top, "px;left:").concat(left, "px;");
-        html += "<div class=\"webix_hcolumn\" style=\"".concat(abs, "width:").concat(_width, "px;overflow:hidden;\">");
+        var column = this._columns[_i5];
+        var colWidth = column.width;
+        var pos$$1 = _i5 == start ? "position:static;" : "position:absolute;top:".concat(top, "px;left:").concat(left, "px;");
+        html += "<div class=\"webix_hcolumn\" style=\"".concat(pos$$1, "width:").concat(colWidth, "px;\">");
 
-        for (var j = 0; j < count; j++) {
-          var header = this._columns[i][name][j];
-          var cell_height = heights[j];
+        for (var _j3 = 0; _j3 < count; _j3++) {
+          var _header = this._columns[_i5][name][_j3];
+          var cell_height = heights[_j3];
           var hcss = "webix_hcell";
-          if (this._columns[i].$selected) hcss += " webix_sel_hcell";
-          if (i == start) hcss += " webix_first";
-          if (i == end - 1) hcss += " webix_last";
-          if (j == count - 1) hcss += " webix_last_row";
+          if (this._columns[_i5].$selected) hcss += " webix_sel_hcell";
+          if (_i5 == start) hcss += " webix_first";
+          if (_i5 == end - 1) hcss += " webix_last";
+          if (_j3 == count - 1) hcss += " webix_last_row";
+          if (this._settings.resizeColumn && this._settings.resizeColumn.icon) hcss += " webix_hcell_resizer";
 
-          if (!header) {
-            html += this._render_empty_hcell(cell_height + 1, hcss);
+          if (!_header) {
+            html += this._render_empty_hcell(cell_height + 1, hcss); // colspan check (actual cell is empty)
+
+            if (this._renderResizers && this._shouldRenderResizerAtPosition(_i5, _j3, resizerLocations)) {
+              html += this._renderResizer(_i5, _j3, colWidth, cell_height + 1, name);
+            }
+
             top += cell_height + 1;
             continue;
           }
 
-          if (header.content) {
-            header.contentId = header.contentId || uid();
-            header.columnId = this._columns[i].id;
-            header.format = this._columns[i].format;
+          if (_header.content) {
+            _header.contentId = _header.contentId || uid();
+            _header.columnId = this._columns[_i5].id;
+            _header.format = this._columns[_i5].format;
             assert(datafilter, "Filtering extension was not included");
-            assert(datafilter[header.content], "Unknown content type: " + header.content);
-            header.text = datafilter[header.content].render(this, header);
-            this._active_headers[header.contentId] = header;
+            assert(datafilter[_header.content], "Unknown content type: " + _header.content);
+            _header.text = datafilter[_header.content].render(this, _header);
+            this._active_headers[_header.contentId] = _header;
             this._has_active_headers = true;
           }
 
-          if (header.css) // apply unique css after content initialization
-            hcss += " " + header.css;
+          if (_header.css) hcss += " " + _header.css; // apply unique css after content initialization
+
           var cell = "<div " +
           /*@attr*/
-          "row" + "='" + j + "'" +
+          "row" + "='" + _j3 + "'" +
           /*@attr*/
-          "column" + "='" + (header.colspan ? header.colspan - 1 + i : i) + "'";
+          "column" + "='" + (_header.colspan ? _header.colspan - 1 + _i5 : _i5) + "'";
           var sheight = "";
-          if (header.contentId) cell += " " +
+          if (_header.contentId) cell += " " +
           /*@attr*/
-          "active_id" + "='" + header.contentId + "'";
+          "active_id" + "='" + _header.contentId + "'";
           var isSpan = false;
           var cheight = cell_height;
+          var cwidth = colWidth;
 
-          if (header.colspan && header.colspan > 1 || header.rowspan && header.rowspan > 1) {
-            var cwidth = this._summ_right(this._columns, i, header.colspan) || _width;
-
-            cheight = this._summ_next(heights, j, header.rowspan);
+          if (_header.colspan && _header.colspan > 1 || _header.rowspan && _header.rowspan > 1) {
+            cwidth = this._summ_right(this._columns, _i5, _header.colspan) || colWidth;
+            cheight = this._summ_next(heights, _j3, _header.rowspan);
             if (cheight <= 0) cheight = cell_height;
             html += this._render_empty_hcell(cell_height + 1, hcss);
-            if (header.colspan && i + header.colspan >= end) hcss += " webix_last";
-            if (header.rowspan && j + header.rowspan >= count) hcss += " webix_last_row";
+            if (_header.colspan && _i5 + _header.colspan >= end) hcss += " webix_last";
+            if (_header.rowspan && _j3 + _header.rowspan >= count) hcss += " webix_last_row";
             hcss += " webix_span";
             isSpan = true;
-            sheight = " colspan='".concat(header.colspan || 1, "' rowspan='").concat(header.rowspan || 1, "' style='position:absolute;top:").concat(top, "px;left:").concat(left, "px;line-height:").concat(cheight + 1, "px;width:").concat(cwidth, "px;height:").concat(cheight + 1, "px;'");
+            sheight = " colspan='".concat(_header.colspan || 1, "' rowspan='").concat(_header.rowspan || 1, "' style='position:absolute;top:").concat(top, "px;left:").concat(left, "px;line-height:").concat(cheight + 1, "px;width:").concat(cwidth, "px;height:").concat(cheight + 1, "px;'");
           } else if (cell_height != this._settings.headerRowHeight) sheight = " style='line-height:".concat(cell_height + 1, "px;height:").concat(cell_height + 1, "px;'");
 
           cell += " class=\"" + hcss + "\"";
           cell += " " + sheight + ">";
-          var text = header.text === "" ? "&nbsp;" : header.text;
-          if (header.rotate) text = "<div class='webix_rotate' style='width:" + (cheight - 10) + "px;transform-origin:center " + (cheight - 15) / 2 + "px;'>" + text + "</div>";
+          var text = _header.text === "" ? "&nbsp;" : _header.text;
+          if (_header.rotate) text = "<div class='webix_rotate' style='width:" + (cheight - 10) + "px;transform-origin:center " + (cheight - 15) / 2 + "px;'>" + text + "</div>";
           cell += text + "</div>";
           if (isSpan) spans += cell;else html += cell;
+
+          if (this._renderResizers && this._shouldRenderResizerAtPosition(_i5, _j3, resizerLocations)) {
+            html += this._renderResizer(_i5, _j3, colWidth, cheight + 1, name);
+          }
+
           top += cell_height + 1;
         }
 
-        left += _width;
+        left += colWidth;
         html += "</div>";
       }
 
       return html + spans + "</div>";
+    },
+    _processResizerForCell: function (col, row, header, resizerLocations, context) {
+      if (!header) return;
+      var isRightSplit = this._settings.rightSplit && col >= this._rightSplit;
+      var resizerPosition = isRightSplit ? "left" : "right";
+      var targetCol = header.colspan && header.colspan > 1 ? resizerPosition === "left" ? col : Math.min(col + header.colspan - 1, context.end - 1) : col;
+      var isLastCenterColumn = targetCol >= this._settings.leftSplit && targetCol < this._rightSplit && targetCol === this._rightSplit - 1; // check if target column has resize disabled OR is the absolute last column in the center area (colspan ending at the last column)
+
+      if (this._columns[targetCol].resize === false || isLastCenterColumn) {
+        return;
+      }
+
+      var isHeader = context.name === "header";
+      var isFooter = context.name === "footer";
+      var shouldRender = false; // header - render at the last row OR at the last rowspan (if it exists)
+      // footer - render at the first available row
+
+      if (isFooter) {
+        shouldRender = row === 0 ? true : !resizerLocations[targetCol];
+      } else {
+        shouldRender = header.rowspan ? row + header.rowspan === context.count : row === context.count - 1;
+      }
+
+      var resizerInfo = {
+        row: row,
+        sourceCol: col,
+        explicit: !!header.resizerIcon,
+        spanHeight: header.rowspan || 1,
+        position: resizerPosition,
+        targetCol: targetCol
+      };
+      var prevResizer = resizerLocations[targetCol];
+      var isPrev = prevResizer && (isHeader ? row > prevResizer.row : row < prevResizer.row); // explicit resizer definition always takes precedence
+
+      if (header.resizerIcon && (!(prevResizer && prevResizer.explicit) || isPrev) || shouldRender && (!prevResizer || !prevResizer.explicit)) {
+        resizerLocations[targetCol] = resizerInfo;
+      }
+    },
+    _shouldRenderResizerAtPosition: function (col, row, resizerLocations) {
+      var resizer = resizerLocations[col];
+      return resizer && resizer.row === row;
+    },
+    _renderResizer: function (col, row, width, height, section) {
+      var isActive = this._activeResizer && this._activeResizer.columnIndex === col && this._activeResizer.section === section;
+      var activeClass = isActive ? "webix_resize_active" : "";
+      var isRightSplit = this._settings.rightSplit && col >= this._rightSplit;
+      var left = isRightSplit ? 0 : width - 1;
+      var topOffset = (this._settings.headerRowHeight + 1) * row;
+      return "<div class=\"webix_resizer ".concat(activeClass, "\" data-col=\"").concat(col, "\" style=\"position:absolute;top:").concat(topOffset, "px;left:").concat(left, "px;height:").concat(height, "px;\">\n        <span class=\"webix_icon wxi-stretch\"></span>\n    </div>");
     },
     _summ_next: function (heights, start, i) {
       var summ = -1;
@@ -44095,6 +45757,7 @@
           if (row_ind < state[0] + 1) {
             //scroll top - show row at top of screen
             summ = Math.max(0, summ) - this._get_top_split_height();
+            if (row_ind > 0 && dataHeight) summ -= this._getHeightByIndex(row_ind - 1);
           } else if (summ + itemHeight > dataHeight) {
             //scroll bottom - show row at bottom of screen
             summ += itemHeight - dataHeight; //because of row rounding we need to scroll some extra
@@ -44168,27 +45831,29 @@
     },
     getScrollState: function () {
       if (this._getScrollState_touch) return this._getScrollState_touch();
+      var x = this._scrollLeft || 0;
+      var y = this._scrollTop || 0;
       var diff = this._render_scroll_shift ? 0 : this._render_scroll_diff || 0;
       return {
-        x: this._scrollLeft || 0,
-        y: this._scrollTop + diff
+        x: x,
+        y: y + diff
       };
     },
     showItem: function (id) {
       this.showItemByIndex(this.getIndexById(id), -1);
     },
     _render_header_section: function (sec, name, heights) {
-      var _this3 = this;
+      var _this4 = this;
 
       var header = sec.childNodes;
-      header[0].innerHTML = this._render_subheader(0, this._settings.leftSplit, this._left_width, name, heights);
-      header[1].innerHTML = this._render_subheader(this._settings.leftSplit, this._rightSplit, this._dtable_width, name, heights);
-      header[2].innerHTML = this._render_subheader(this._rightSplit, this._columns.length, this._right_width, name, heights);
+      header[0].innerHTML = this._render_subheader("left", name, heights);
+      header[1].innerHTML = this._render_subheader("center", name, heights);
+      header[2].innerHTML = this._render_subheader("right", name, heights);
       var x = this.getScrollState().x;
       if (env.touch) Touch._set_matrix(header[1].firstChild, -x, 0, "0ms");else header[1].scrollLeft = x;
 
       header[1].onscroll = function () {
-        return _this3._scroll_with_header();
+        return _this4._scroll_with_header();
       };
     },
     _scroll_with_header: function () {
@@ -44592,13 +46257,16 @@
         this.callEvent("onRowResize", [rowId, height, old_height]);
       }
     },
-    _onscroll_y: function (value) {
-      var scrollChange = this._scrollTop !== value;
+    _setTopScroll: function (value, hidden) {
       this._scrollTop = value;
 
-      if (!this._settings.prerender) {
+      if (!hidden && !this._settings.prerender) {
         this._check_rendered_cols();
-      } else if (env.touch) {
+
+        return;
+      }
+
+      if (env.touch) {
         this._sync_y_scroll(-value, "0ms");
       } else {
         var conts = this._body.childNodes;
@@ -44607,6 +46275,17 @@
           conts[i].scrollTop = value;
         }
       }
+    },
+    _onscroll_y: function (value) {
+      if (!this.isVisible()) {
+        this._setTopScroll(value, true);
+
+        return;
+      }
+
+      var scrollChange = this._scrollTop !== value;
+
+      this._setTopScroll(value);
 
       if (env.$customScroll) temp$1._update_scroll(this._body);
 
@@ -44617,12 +46296,24 @@
     },
     _setLeftScroll: function (value) {
       this._scrollLeft = value;
-      if (env.touch) return this._sync_x_scroll(-value, "0ms");
+
+      if (env.touch) {
+        this._sync_x_scroll(-value, "0ms");
+
+        return;
+      }
+
       this._body.childNodes[1].scrollLeft = value;
       if (this._settings.header) this._header.childNodes[1].scrollLeft = value;
       if (this._settings.footer) this._footer.childNodes[1].scrollLeft = value;
     },
     _onscroll_x: function (value) {
+      if (!this.isVisible()) {
+        this._setLeftScroll(value);
+
+        return;
+      }
+
       var scrollChange = this._scrollLeft !== value;
       if (this._renderDelay) this._delayedLeftScroll = value;else this._setLeftScroll(value);
       if (!this._settings.prerender) this._check_rendered_cols(true);
@@ -44713,7 +46404,8 @@
     },
     _repaint_single_row: function (id) {
       var item = this.getItem(id);
-      var rowindex = this.getIndexById(id);
+      var index$$1 = this.getIndexById(id);
+      var rowindex = index$$1;
 
       var state = this._get_y_range(this._settings.prerender === true);
 
@@ -44740,7 +46432,7 @@
           var node = column.node.childNodes[rowindex];
           if (!node) continue;
 
-          var value = this._getValue(item, this._columns[i], 0);
+          var value = this._getValue(item, this._columns[i], index$$1);
 
           node.innerHTML = value;
           node.className = this._getCss(this._columns[i], value, item, id) + freezeCss;
@@ -44760,23 +46452,23 @@
           this._hideColumn(i, force);
         }
 
-        for (var _i5 = xr[1]; _i5 < this._rightSplit; _i5++) {
-          this._hideColumn(_i5, force);
+        for (var _i6 = xr[1]; _i6 < this._rightSplit; _i6++) {
+          this._hideColumn(_i6, force);
         }
       }
 
       this._render_full_rows = [];
 
-      for (var _i6 = 0; _i6 < this._settings.leftSplit; _i6++) {
-        this._renderColumn(_i6, yr, force);
+      for (var _i7 = 0; _i7 < this._settings.leftSplit; _i7++) {
+        this._renderColumn(_i7, yr, force);
       }
 
-      for (var _i7 = xr[0]; _i7 < xr[1]; _i7++) {
-        this._renderColumn(_i7, yr, force, _i7 == xr[0]);
+      for (var _i8 = xr[0]; _i8 < xr[1]; _i8++) {
+        this._renderColumn(_i8, yr, force, _i8 == xr[0]);
       }
 
-      for (var _i8 = this._rightSplit; _i8 < this._columns.length; _i8++) {
-        this._renderColumn(_i8, yr, force);
+      for (var _i9 = this._rightSplit; _i9 < this._columns.length; _i9++) {
+        this._renderColumn(_i9, yr, force);
       }
 
       this._check_and_render_full_rows(yr[0], yr[1], force);
@@ -44817,18 +46509,18 @@
 
       if (this._render_full_row_some) this._render_full_row_some = false;else return;
 
-      for (var _i9 = 0; _i9 < this._render_full_rows.length; _i9++) {
-        var info = this._render_full_rows[_i9];
+      for (var _i10 = 0; _i10 < this._render_full_rows.length; _i10++) {
+        var info = this._render_full_rows[_i10];
         var item = this.getItem(info.id);
         var value;
 
         if (typeof item.$row == "function") {
           value = item.$row.call(this, item, this.type);
         } else {
-          value = this._getValue(item, this.getColumnConfig(item.$row), _i9);
+          value = this._getValue(item, this.getColumnConfig(item.$row), _i10);
         }
 
-        var _row = this._rows_cache[_i9] = create("DIV", null, value);
+        var _row = this._rows_cache[_i10] = create("DIV", null, value);
 
         _row.className = "webix_cell " + (item.$sub ? "webix_dtable_sub" + (this._settings.subview ? "view" : "row") : "webix_dtable_colrow" + (item.$row ? " webix_topcell" + (this.data.getMark(item.id, "webix_selected") ? " webix_selected" : "") : ""));
 
@@ -44843,7 +46535,7 @@
         var height = item.$height || this._settings.rowHeight;
         if (item.$subopen) _row.style.height = item.$subHeight + "px";else _row.style.height = height + "px";
         _row.style.paddingRight = env.scrollSize + "px";
-        var topDelta = this._render_full_rows[_i9].index < this.config.topSplit ? -this._render_scroll_shift : 0;
+        var topDelta = this._render_full_rows[_i10].index < this.config.topSplit ? -this._render_scroll_shift : 0;
         _row.style.top = topDelta + info.top + (item.$subopen ? height - 1 : 0) + "px";
 
         if (!this._rows_body) {
@@ -44867,6 +46559,7 @@
       var paging = this._settings.pager;
       var fetch = this._settings.datafetch;
       var direction = !this._last_valid_render_pos || yr[0] >= this._last_valid_render_pos;
+      if (this._nav_dir && this._nav_dir === "up") direction = false;
       this._last_valid_render_pos = yr[0];
 
       if (this._data_request_flag) {
@@ -44911,10 +46604,17 @@
       }
     },
     _run_load_next: function (conf, direction) {
+      var _this5 = this;
+
       var count = Math.max(conf.count, this._settings.datafetch || this._settings.loadahead || 0);
       var start = direction ? conf.start : conf.last - count + 1;
-      if (this._maybe_loading_already(conf.count, conf.start)) return;
-      this.loadNext(count, start);
+      if (this._maybe_loading_already(conf.start, conf.count, {
+        start: start,
+        count: count
+      })) return;
+      this._active_load_next = this.loadNext(count, start)["finally"](function () {
+        return _this5._active_load_next = null;
+      });
     },
     // necessary for safari only
     _preserveScrollTarget: function (columnNode) {
@@ -44964,7 +46664,10 @@
       }
     },
     getText: function (row_id, column_id) {
-      return this._getValue(this.getItem(row_id), this.getColumnConfig(column_id), 0);
+      var item = this.getItem(row_id);
+      var config = this.getColumnConfig(column_id);
+      var ind = this.getIndexById(row_id);
+      return this._getValue(item, config, ind);
     },
     getCss: function (row_id, column_id) {
       var item = this.getItem(row_id);
@@ -45089,8 +46792,8 @@
 
       this._data_request_flag = null;
 
-      for (var _i10 = Math.max(yr[0], this._settings.topSplit); _i10 < yr[1]; _i10++) {
-        html += this._render_single_cell(_i10, config, yr, state, -1, index$$1);
+      for (var _i11 = Math.max(yr[0], this._settings.topSplit); _i11 < yr[1]; _i11++) {
+        html += this._render_single_cell(_i11, config, yr, state, -1, index$$1);
       } // preserve target node for Safari wheel event
 
 
@@ -45166,7 +46869,8 @@
         if (!this._data_request_flag) this._data_request_flag = {
           start: i,
           count: yr[1] - i
-        };else this._data_request_flag.last = i;
+        };
+        this._data_request_flag.last = i;
       }
 
       state.total += state.row;
@@ -45233,7 +46937,7 @@
         this._size_header_footer_fix();
       }
 
-      this._x_scroll.sizeTo(this._content_width - this._scrollSizeY);
+      this._x_scroll.sizeTo(this._content_width - this._scrollSizeY, this._header_height, this._footer_height);
 
       this._x_scroll.define("scrollWidth", this._dtable_width + this._left_width + this._right_width);
     },
@@ -45386,10 +47090,8 @@
 
       return maybe;
     },
-    _last_order: [],
-    _last_sorted: {},
     _sort: function (col_id, direction, type$$1, preserve) {
-      var _this4 = this;
+      var _this6 = this;
 
       var sortSign = true;
       preserve = this._settings.sort === "multi" && preserve;
@@ -45412,29 +47114,29 @@
       if (type$$1 == "server") {
         var params = [col.id, direction, type$$1];
         if (this._last_order.length > 1) params = [this._last_order.map(function (id) {
-          return _this4._last_sorted[id];
+          return _this6._last_sorted[id];
         })];
 
         if (this.callEvent("onBeforeSort", params)) {
           if (!this._skip_server_op) this.loadNext(0, 0, 0, 0, true, true).then(function () {
-            return _this4._on_after_sort(params);
+            return _this6._on_after_sort(params);
           });else this._skip_server_op.$params = params; // save last parameters
         } else sortSign = false;
       } else {
         if (type$$1 == "text" || type$$1 == "text_locale") this._sort_text(config, col.id, type$$1);
         if (this._last_order.length > 1) sortSign = this.data.sort(this._last_order.map(function (id) {
-          return _this4._last_sorted[id];
+          return _this6._last_sorted[id];
         }));else sortSign = this.data.sort(config);
       }
 
       if (sortSign) this.markSorting(col.id, config.dir, preserve);
     },
     _sort_text: function (config, id, type$$1) {
-      var _this5 = this;
+      var _this7 = this;
 
       var new_id = "$".concat(type$$1, "_").concat(id);
       this.data.each(function (obj) {
-        return obj[new_id] = _this5.getText(obj.id, id);
+        return obj[new_id] = _this7.getText(obj.id, id);
       });
       config.as = "string" + (type$$1.indexOf("locale") != -1 ? "_locale" : "");
       config.by = new_id;
@@ -45547,6 +47249,8 @@
       return found; //returns true if item was located and event was triggered
     },
     _get_tooltip_data: function (t, e) {
+      var _this8 = this;
+
       var id = this.locate(e);
       if (!id) return null;
       var tooltip = TooltipControl._tooltip;
@@ -45579,7 +47283,9 @@
         if (!_config.tooltip && _config.tooltip !== undefined) return null;
 
         if (_config.tooltip === true || !_config.tooltip && isUndefined(this._settings.tooltip.template)) {
-          data = this.getText(id.row, id.column).toString();
+          tooltip.type.template = function () {
+            return _this8.getText(id.row, id.column).toString();
+          };
         } else if (_config.tooltip) {
           var area = e.target.getAttribute("webix_area");
 
@@ -46211,7 +47917,7 @@
   exports._power_array = _power_array;
   exports._events_final_destructor = _events_final_destructor;
   exports._event = _event;
-  exports.event = event$1;
+  exports.event = event;
   exports.eventRemove = eventRemove;
   exports.callEvent = callEvent;
   exports.attachEvent = attachEvent;
