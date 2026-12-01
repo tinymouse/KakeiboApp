@@ -46,6 +46,50 @@ app.on('window-all-closed', () => {
 
 const pref_path = path.join(app.getPath('userData'), "pref.json");
 
+const { autoUpdater } = require('electron-updater');
+
+function setupAutoUpdater() {
+    autoUpdater.autoDownload = false;
+
+    // ログ設定（開発時確認用）
+    autoUpdater.logger = require("electron-log");
+    autoUpdater.logger.transports.file.level = "info";
+
+    autoUpdater.on('error', (error) => {
+        console.error('Update error:', error);
+    });
+
+    autoUpdater.on('update-available', (info) => {
+        dialog.showMessageBox(mainWindow, {
+            type: 'info',
+            title: 'アップデートあり',
+            message: `新しいバージョン ${info.version} が利用可能です。\n今すぐダウンロードしますか？`,
+            buttons: ['する', '後で'],
+            defaultId: 0,
+            cancelId: 1
+        }).then((result) => {
+            if (result.response === 0) {
+                autoUpdater.downloadUpdate();
+            }
+        });
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+        dialog.showMessageBox(mainWindow, {
+            type: 'info',
+            title: 'ダウンロード完了',
+            message: 'アップデートのダウンロードが完了しました。\n今すぐ再起動してインストールしますか？',
+            buttons: ['再起動して更新', '後で'],
+            defaultId: 0,
+            cancelId: 1
+        }).then((result) => {
+            if (result.response === 0) {
+                autoUpdater.quitAndInstall();
+            }
+        });
+    });
+}
+
 // data
 //
 require("./data.js")
