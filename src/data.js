@@ -329,7 +329,7 @@ const defaultSetteiShukkinSaki = [
     { id:'2041', value:"○○クリーニング", himoku:'204', uchiwake:'2044', no:10 },
     { id:'2042', value:"美容○○", himoku:'204', uchiwake:'2045', no:11 },
     { id:'2042', value:"○○衣料", himoku:'204', uchiwake:'2041', no:12 },
-    { id:'2051', value:"○○薬局", himoku:'201', uchiwake:'2051', no:13 },
+    { id:'2051', value:"○○薬局", himoku:'205', uchiwake:'2051', no:13 },
     { id:'2052', value:"○○医院", himoku:'205', uchiwake:'2052', no:14 },
     { id:'2061', value:"○○交通", himoku:'206', uchiwake:'2061', no:15 },
     { id:'2071', value:"○○電話", himoku:'207', no:16 },

@@ -387,7 +387,7 @@ var viewSetteiJidoIdo = {
         {
             view:'toolbar', padding:5,
             cols:[
-                { view:'label', label:"[自動講座入出金設定]", autowidth:true },
+                { view:'label', label:"[自動口座入出金設定]", autowidth:true },
                 { },
             ]
         },
@@ -1820,7 +1820,10 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.upsertItem(datatable.config.target, item);
             if (err) {
-                webix.message('更新に失敗しました: ' + err);
+                webix.message('更新に失敗しました: ' + err, 'error');
+            }
+            else {
+                webix.message('更新しました: ');
             }
         };
         datatable.attachEvent('onBeforeEditStop', function(values, editor){
@@ -1862,7 +1865,7 @@ async function initApp() {
             var item = datatable.getItem(id);
             var [err] = await data.deleteItem(datatable.config.target, item);
             if (err) {
-                webix.message('削除に失敗しました: ' + err);
+                webix.message('削除に失敗しました: ' + err, 'error');
                 datatable.undo();
             }
         };
@@ -1912,7 +1915,7 @@ async function initApp() {
             if (!conf.source) return;
             if (!conf.source.startsWith('dataSetteiHimoku')) return;
             conf.collection.filter(function(elem){
-                return (elem.id =='*') || (!conf.shubetsu) || (elem.shubetsu == conf.shubetsu);
+                return (elem.id == '*') || (!conf.shubetsu) || (elem.shubetsu == conf.shubetsu);
             });
         });
         // [内訳]←[費目]
@@ -1920,10 +1923,11 @@ async function initApp() {
             var conf = datatable.getColumnConfig(cell.column);
             if (!conf.source) return;
             if (!conf.source.startsWith('dataSetteiUchiwake')) return;
-            var himoku = datatable.getItem(cell)[conf.filterby];
+            var item = datatable.getItem(cell.row);
+            var himoku = item[conf.filterby];
             if (!himoku) return;
             conf.collection.filter(function(elem){
-                return (elem.id =='*') || (!himoku) || (elem.himoku == himoku);
+                return (elem.id == '*') || (!himoku) || (elem.himoku == himoku);
             });
         });
         // [費目]→[内訳]
@@ -1931,6 +1935,7 @@ async function initApp() {
             if (editor.column != 'himoku') return;
             if (!values.value) return;
             var item = datatable.getItem(editor.row);
+            if (values.value == item.himoku) return;
             item.uchiwake = null;
         });
         // [費目]→[頻度]
@@ -1957,7 +1962,7 @@ async function initApp() {
                 return (element.id == item.himoku);
             });
             if (!himoku) {
-                webix.message('取得に失敗しました: ' + item.himoku);
+                webix.message('取得に失敗しました: ' + item.himoku, 'error');
                 return false;
             }
             item.hindo = himoku.hindo;
@@ -1966,7 +1971,7 @@ async function initApp() {
                 return (element.id == item.uchiwake);
             });
             if (!uchiwake) {
-                webix.message('取得に失敗しました: ' + item.uchiwake);
+                webix.message('取得に失敗しました: ' + item.uchiwake, 'error');
                 return false;
             }
             item.hindo = uchiwake.hindo;
@@ -2176,7 +2181,7 @@ async function initApp() {
             $$('viewTorokuShukkin').load();
         });
         datatable.attachEvent('onKeyPress', function(code, e){
-            if (webix.version > "10.1.0") return;
+            if (webix.version <= "10.1.0") return;
 
             var editor = datatable.getEditor();
             if (!editor || editor.config.editor !== "richselect") return;
@@ -2304,10 +2309,7 @@ async function initApp() {
                 .every(function(col) { 
                     return !(!item[col.id]); 
                 });
-            if (!canUpdate) {
-                return false;
-            }
-            return true;
+            return canUpdate;
         };
     })();
     // 費目設定
@@ -2693,7 +2695,7 @@ async function initApp() {
                 return (element.id == item.kouza);
             });
             if (!kouza){
-                webix.message('取得に失敗しました: ' + values.value);
+                webix.message('取得に失敗しました: ' + item.kouza);
                 return false;
             }
             item.himoku3 = kouza.himoku3;
@@ -2702,7 +2704,7 @@ async function initApp() {
                 return (element.id == item.saki);
             });
             if (!saki){
-                webix.message('取得に失敗しました: ' + values.value);
+                webix.message('取得に失敗しました: ' + item.saki);
                 return false;
             }
             if (!saki.himoku) return;
@@ -2949,7 +2951,7 @@ async function initApp() {
                 return (element.id == item.kouza);
             });
             if (!kouza){
-                webix.message('取得に失敗しました: ' + item.himoku3);
+                webix.message('取得に失敗しました: ' + item.kouza);
                 return false;
             }
             item.himoku3 = kouza.himoku3;
@@ -2958,7 +2960,7 @@ async function initApp() {
                 return (element.id == item.saki);
             });
             if (!saki){
-                webix.message('取得に失敗しました: ' + item.himoku3);
+                webix.message('取得に失敗しました: ' + item.saki);
                 return false;
             }
             if (!saki.himoku) return;
@@ -3192,7 +3194,7 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateKouzaIdo(item);
             if (err) {
-                webix.message('更新に失敗しました: ');
+                webix.message('更新に失敗しました: ', 'error');
             }
         };
         // [元金額]→[先金額]
@@ -3222,7 +3224,7 @@ async function initApp() {
                 return (element.id == item.kouza1);
             });
             if (!kouza){
-                webix.message('取得に失敗しました: ' + item.himoku3);
+                webix.message('取得に失敗しました: ' + item.kouza1, 'error');
                 return false;
             }
             item.himoku3 = kouza.himoku3;
@@ -3231,7 +3233,7 @@ async function initApp() {
                 return (element.id == item.kouza2);
             });
             if (!saki){
-                webix.message('取得に失敗しました: ' + item.himoku3);
+                webix.message('取得に失敗しました: ' + item.kouza2, 'error');
                 return false;
             }
             if (!saki.himoku) return;
@@ -3240,33 +3242,33 @@ async function initApp() {
         };
         // 更新可能か確認（置換）
         datatable.canUpdate = function(item){
-            var kouza = dataSetteiKouza().find(function(element, index){
-                return (element.id == item.kouza1);
-            });
-            if (!kouza){
-                webix.message('取得に失敗しました: ' + item.himoku3);
-                return false;
-            }
-            if (kouza.asshukkin) {
-                webix.message('出金先とみなす設定の口座は出金元に指定できません.');
-                return false;
-            }
             var canUpdate = datatable.config.columns
                 .filter(function(col) { 
                     return col.required; 
                 })
                 .every(function(col) { 
-                    return !(!item[col.id]); 
+                    return !(!nullif(item[col.id],'*')); 
                 });
             if (!canUpdate){
                 return false;
             }
+            var kouza = dataSetteiKouza().find(function(element, index){
+                return (element.id == item.kouza1);
+            });
+            if (!kouza){
+                webix.message('取得に失敗しました: ' + item.kouza1, 'error');
+                return false;
+            }
+            if (kouza.asshukkin) {
+                webix.message('出金先とみなす設定の口座は出金元に指定できません.', 'error');
+                return false;
+            }
             if (item.kouza1 == item.kouza3) {
-                webix.message('元口座と先口座が同じは入力不可です.');
+                webix.message('元口座と先口座が同じは入力不可です.', 'error');
                 return false;
             }
             if (Number(item.kingaku3) != 0 && !item.himoku3) {
-                webix.message('差額があるときは費目を指定して下さい.');
+                webix.message('差額があるときは費目を指定して下さい.', 'error');
                 return false;
             }
             return true;
@@ -3276,7 +3278,7 @@ async function initApp() {
             var item = datatable.getItem(id);
             var [err] = await data.deleteKouzaIdo(item);
             if (err) {
-                webix.message('削除に失敗しました: ' + err);
+                webix.message('削除に失敗しました: ' + err, 'error');
                 datatable.undo();
             }
         };
@@ -3289,7 +3291,7 @@ async function initApp() {
                 return (element.id == values.value);
             });
             if (!kouza){
-                webix.message('取得に失敗しました: ' + values.value);
+                webix.message('取得に失敗しました: ' + values.value, 'error');
                 return false;
             }
             if (kouza.notzandaka) {
@@ -3324,7 +3326,7 @@ async function initApp() {
             // データ読込
             var [items, err] = await data.getItems(datatable.config.target, { from:formatHizuke(d1), to:formatHizuke(d0), notsuitei:true });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3379,7 +3381,7 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateDojiNyushukin(item);
             if (err) {
-                webix.message('更新に失敗しました: ');
+                webix.message('更新に失敗しました: ' + err, 'error');
             }
         };
         // 削除時処理（置換）
@@ -3387,7 +3389,7 @@ async function initApp() {
             var item = datatable.getItem(id);
             var [err] = await data.deleteDojiNyushukin(item);
             if (err) {
-                webix.message('削除に失敗しました: ' + err);
+                webix.message('削除に失敗しました: ' + err, 'error');
                 datatable.undo();
             }
         };
@@ -3399,7 +3401,7 @@ async function initApp() {
                 return (element.id == values.value);
             });
             if (!moto){
-                webix.message('取得に失敗しました: ' + values.value);
+                webix.message('取得に失敗しました: ' + values.value, 'error');
                 return false;
             }
             var item = datatable.getItem(editor.row);
@@ -3416,7 +3418,7 @@ async function initApp() {
                 return (element.id == values.value);
             });
             if (!saki){
-                webix.message('取得に失敗しました: ' + values.value);
+                webix.message('取得に失敗しました: ' + values.value, 'error');
                 return false;
             }
             var item = datatable.getItem(editor.row);
@@ -3462,7 +3464,7 @@ async function initApp() {
                 return (element.id == item.himoku2);
             });
             if (!himoku) {
-                webix.message('取得に失敗しました: ' + item.himoku2);
+                webix.message('取得に失敗しました: ' + item.himoku2, 'error');
                 return false;
             }
             item.hindo = himoku.hindo;
@@ -3471,7 +3473,7 @@ async function initApp() {
                 return (element.id == item.uchiwake2);
             });
             if (!uchiwake) {
-                webix.message('取得に失敗しました: ' + item.uchiwake2);
+                webix.message('取得に失敗しました: ' + item.uchiwake2, 'error');
                 return false;
             }
             item.hindo = uchiwake.hindo;
@@ -3494,7 +3496,7 @@ async function initApp() {
             var d2 = dateKijunbi2.getValue();
             var [items, err] = await data.getSuiiZandaka({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else { 
                 datatable.parse(items);
@@ -3513,7 +3515,7 @@ async function initApp() {
             var d2 = dateKijunbi2.getValue();
             var [items, err] = await data.getSuiiShukkin({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3532,7 +3534,7 @@ async function initApp() {
             var d2 = dateKijunbi2.getValue();
             var [items, err] = await data.getSuiiNyukin({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3551,7 +3553,7 @@ async function initApp() {
             var d2 = dateKijunbi2.getValue();
             var [items, err] = await data.getSuiiNyuShukkin({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3630,7 +3632,7 @@ async function initApp() {
             $$('tableShukeiHimoku').showProgress({ type:'icon' });
             var [items, err] = await data.getShukeiHimoku({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else { 
                 $$('tableShukeiHimoku').clearAll();
@@ -3682,7 +3684,7 @@ async function initApp() {
             $$('tableShukeiZandaka').showProgress({ type:'icon' });
             var [items, err] = await data.getShukeiZandaka({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else { 
                 $$('tableShukeiZandaka').clearAll();
@@ -3716,7 +3718,7 @@ async function initApp() {
             var d0 = dateKijunbi0.getValue();
             var [items, err] = await data.getItems(datatable.config.target, { from:formatHizuke(d1), to:formatHizuke(d0) });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3733,7 +3735,7 @@ async function initApp() {
             var d0 = dateKijunbi0.getValue();
             var [items, err] = await data.getItems(datatable.config.target, { from:formatHizuke(d1), to:formatHizuke(d0), notsuitei:true });
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 datatable.parse(items);
@@ -3746,7 +3748,7 @@ async function initApp() {
         $$('viewDebugInfo').load = async function(){
             var [logs, err] = await data.getDebugLog();
             if (err) {
-                webix.message('読込に失敗しました: ' + err);
+                webix.message('読込に失敗しました: ' + err, 'error');
             }
             else {
                 $$('textDebugLog').setValue(logs);
@@ -3820,7 +3822,7 @@ async function saveAllData() {
 
     var [buf, err] = await data.getAllData();
     if (err) {
-        webix.message('更新に失敗しました: ' + err)
+        webix.message('更新に失敗しました: ' + err, 'error');
         return false;
     }
     var blob = new Blob([ JSON.stringify(buf) ], { type:"text/plain" });
@@ -3853,10 +3855,10 @@ async function restoreAllData() {
         /*  console.log(data);  */
             var [err] = await data.updateAllData(buf);
             if (err) {
-                webix.message('更新に失敗しました: ' + err);
+                webix.message('更新に失敗しました: ' + err, 'error');
                 return false;
             }
-            webix.message('更新に成功しました: ');
+            webix.message('更新に成功しました: ', 'info');
             return true;
         }
         reader.readAsText(file);
@@ -4117,8 +4119,12 @@ function formatHizuke(hizuke) {
     return moment(hizuke).format('YYYY-MM-DD');
 }
 
-function Nz(value) {
-    return (value) ? Number(value) : 0;
+function ifnull(value, ifvalue) {
+    return (value) ? Number(value) : ifvalue;
+}
+
+function nullif(value, ifvalue) {
+    return (value == ifvalue) ? null : value;
 }
 
 String.prototype.format = function(arg) {
