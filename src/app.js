@@ -1666,6 +1666,53 @@ var viewApp = {
 webix.ready(async function(){
     webix.i18n.setLocale('ja-JP');
 
+    function keepCalendarOpenOnArrow(calendar){
+        if (calendar._appArrowSelectionGuard) return;
+        var guard = calendar._appArrowSelectionGuard = { active:false };
+        var callEvent = calendar.callEvent;
+        calendar.callEvent = function(name){
+            if (name == 'onAfterDateSelect' && guard.active) return true;
+            return callEvent.apply(this, arguments);
+        };
+    }
+
+    function markCalendarArrowSelection(calendar){
+        keepCalendarOpenOnArrow(calendar);
+        var guard = calendar._appArrowSelectionGuard;
+        guard.active = true;
+        setTimeout(function(){ guard.active = false; }, 0);
+    }
+
+    var dateEditorPopupInit = webix.editors.date.popupInit;
+    webix.editors.date.popupInit = function(popup){
+        var calendar = popup.getChildViews()[0];
+        keepCalendarOpenOnArrow(calendar);
+        document.addEventListener('keydown', function(e){
+            var code = e.which || e.keyCode;
+            if (!calendar.isVisible() || [37, 38, 39, 40].indexOf(code) == -1) return;
+            markCalendarArrowSelection(calendar);
+        }, true);
+        dateEditorPopupInit.call(this, popup);
+    };
+
+    document.addEventListener('keydown', function(e){
+        var code = e.which || e.keyCode;
+        if ([37, 38, 39, 40].indexOf(code) == -1) return;
+        var masterId = e.target.webix_master_id;
+        if (!masterId) return;
+        var datepicker = $$(masterId);
+        if (!datepicker || datepicker.config.view !== 'datepicker') return;
+        var popup = datepicker.getPopup();
+        if (!popup || !popup.isVisible()) return;
+        var calendar = popup.getList();
+        markCalendarArrowSelection(calendar);
+        if (code == 37 || code == 39) {
+            calendar.moveSelection(code == 37 ? 'left' : 'right', false, false);
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+
     // メイン画面を初期化
     webix.ui(viewApp);
 
@@ -2184,7 +2231,8 @@ async function initApp() {
             if (webix.version <= "10.1.0") return;
 
             var editor = datatable.getEditor();
-            if (!editor || editor.config.editor !== "richselect") return;
+            if (!editor) return;
+            if (editor.config.editor !== 'richselect') return;
 
             var list = editor.getInputNode();
             if (!list.isVisible()) return;
