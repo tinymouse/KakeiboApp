@@ -800,7 +800,7 @@ async function deleteCredit(item) {
         var simebi0 = null; var simebi1 = null;    // 今回／前回の締日
         var hikibi = null;    // 引落日
 
-        var simebi = moment(hizuke).set('date',Number(items[0].simebi));
+        var simebi = moment(hizuke).date(Number(items[0].simebi));
         if (simebi.isAfter(moment(hizuke).endOf('month'))){
             simebi = moment(hizuke).endOf('month');
         }
@@ -810,14 +810,14 @@ async function deleteCredit(item) {
         }
         else {
             simebi1 = simebi.clone();
-            simebi0 = moment(simebi).add(1,'momths');
+            simebi0 = moment(simebi).add(1,'months');
         }
         logger.debug('*simebi:', formatHizuke(simebi0));
 
         var hikizuki = dataHikizuki.find(function(elem){
             return (elem.value == items[0].hikizuki);
         });
-        hikibi = moment(simebi0).add(Number(hikizuki.offset),'months').set('date',Number(items[0].hikibi));
+        hikibi = moment(simebi0).add(Number(hikizuki.offset),'months').date(Number(items[0].hikibi));
         logger.debug('*hikibi:', formatHizuke(hikibi));
 
         hikimoto = items[0].hikimoto;
@@ -1253,7 +1253,7 @@ async function setSuiteiZandakaAt(hizuke, kouza){
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza2:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(item.kingaku1);
+            nyukin += Nz(item.kingaku2);
         });
 
         // 推定残高を計算
@@ -1584,7 +1584,7 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
             return;    // 以降の処理しない
         }
 
-        var simebi = moment(hizuke).set('date', Number(items[0].simebi));
+        var simebi = moment(hizuke).date(Number(items[0].simebi));
         if (simebi.isAfter(moment(hizuke).endOf('month'))){
             simebi = moment(hizuke).endOf('month');
         }
@@ -1594,27 +1594,26 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
         }
         else {
             simebi1 = simebi.clone();
-            simebi0 = moment(simebi).add(1,'momths');
+            simebi0 = moment(simebi).add(1,'months');
         }
         logger.debug('*simebi:', formatHizuke(simebi0));
 
         var hikizuki = dataHikizuki.find(function(elem){
             return (elem.id == items[0].hikizuki);
         });
-        hikibi = moment(simebi0).add(Number(hikizuki.offset),'months').set('date',Number(items[0].hikibi));
+        hikibi = moment(simebi0).add(Number(hikizuki.offset),'months').date(Number(items[0].hikibi));
         logger.debug('*hikibi:', formatHizuke(hikibi));
 
         hikimoto = items[0].hikimoto;
 
         // 指定された期間の出金実績
-        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(simebi1) } }, { hizuke:{ $lte:moment(simebi0).format('YYYY-MM-DD') } }, { kouza:kouza }, { $not:{ suitei:true } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(simebi1) } }, { hizuke:{ $lte:formatHizuke(simebi0) } }, { kouza:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(function(item, index){
             shukkin += Nz(item.kingaku);
         });
-        logger.debug('*kingaku:', shukkin);
 
         // 指定された期間の入金実績
-        var items = await storeTorokuNyukin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(simebi1) } }, { hizuke:{ $lte:moment(simebi0).format('YYYY-MM-DD') } }, { kouza:kouza }, { $not:{ suitei:true } }] });
+        var items = await storeTorokuNyukin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(simebi1) } }, { hizuke:{ $lte:formatHizuke(simebi0) } }, { kouza:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(function(item, index){
             shukkin -= Nz(item.kingaku);
         });
@@ -1732,11 +1731,11 @@ async function updateKouzaIdo(item) {
         }
 
         // 既存の推定残高を削除
-        var num = storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke9) }, { kouza:item.kouza1q }, { suitei:true }] }, { multi:true });
+        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke9) }, { kouza:item.kouza1q }, { suitei:true }] }, { multi:true });
         logger.debug('zandaka removed: {0} kouza:{1} ({2})'.format(item.hizuke9, item.kouza1q, num));
 
         // 既存の推定残高を削除
-        var num = storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke9) }, { kouza:item.kouza2q }, { suitei:true }] }, { multi:true });
+        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke9) }, { kouza:item.kouza2q }, { suitei:true }] }, { multi:true });
         logger.debug('zandaka removed: {0} kouza:{1} ({2})'.format(item.hizuke9, item.kouza2q, num));
 
         {
@@ -1789,11 +1788,11 @@ async function deleteKouzaIdo(item) {
         logger.debug('kouzaido removed:', formatObj(item));
         
         // 既存の推定残高を削除
-        var num = storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke) }, { kouza:item.kouza1 }, { suitei:true }] }, { multi:true });
+        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke) }, { kouza:item.kouza1 }, { suitei:true }] }, { multi:true });
         logger.debug('zandaka removed: {0} kouza:{1} ({2})'.format(item.hizuke, item.kouza1, num));
 
         // 既存の推定残高を削除
-        var num = storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke) }, { kouza:item.kouza2 }, { suitei:true }] }, { multi:true });
+        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(item.hizuke) }, { kouza:item.kouza2 }, { suitei:true }] }, { multi:true });
         logger.debug('zanaka removed: {0} kouza:{1} ({2})'.format(item.hizuke, item.kouza2, num));
 
         // 指定した入出金実績と前後の残高登録と入出金実績から推定出金をセット

@@ -851,6 +851,14 @@ var viewTorokuKouzaIdo = {
                 $sort:function(a, b){
                     return (moment(a.hizuke).isAfter(b.hizuke) ? 1 : (moment(a.hizuke).isBefore(b.hizuke) ? -1 : ((a.dt > b.dt) ? 1 : -1)));
                 },
+                $change:function(item){
+                    if (item.suitei) {
+                        item.$css = { 'background-color':'silver' };
+                    }
+                    if (item.jido) {
+                        item.$css = { 'background-color':'SkyBlue' };
+                    }
+                }
             },
             target:'storeTorokuKouzaIdo',
             dateKijunbi0:'dateTorokuKouzaIdo0',
@@ -3218,6 +3226,7 @@ async function initApp() {
         });
         // 更新時処理（置換）
         datatable.doUpdate = async function(item){
+            delete item.jido; delete item.$css;
             var [err] = await data.updateKouzaIdo(item);
             if (err) {
                 webix.message('更新に失敗しました: ' + err, 'error');
@@ -3869,6 +3878,7 @@ async function initApp() {
             setTimeout(function(){ guard.active = false; }, 0);
         }
 
+        var datePopupInit = webix.editors.date.popupInit;
         webix.editors.date.popupInit = function(popup){
             var calendar = popup.getChildViews()[0];
             keepCalendarOpenOnArrow(calendar);
@@ -3877,7 +3887,7 @@ async function initApp() {
                 if (!calendar.isVisible() || [37, 38, 39, 40].indexOf(code) == -1) return;
                 markCalendarArrowSelection(calendar);
             }, true);
-            webix.editors.date.popupInit.call(this, popup);
+            datePopupInit.call(this, popup);
         };
 
         document.addEventListener('keydown', function(e){
