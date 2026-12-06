@@ -1621,7 +1621,7 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
         logger.debug('*kingaku:', shukkin);
 
         // 既存の自動出金は削除
-        await storeTorokuKouzaIdo.remove({ $and:[{ hizuke:{ $gte:formatHizuke(hikibi.clone().startOf('month')) } }, { hizuke:{ $lte:formatHizuke(hikibi.clone().endOf('month')) } }, { kouza1:kouza }, { jido:true }] }, { multi:true });
+        await storeTorokuKouzaIdo.remove({ $and:[{ hizuke:{ $gte:formatHizuke(hikibi.clone().startOf('month')) } }, { hizuke:{ $lte:formatHizuke(hikibi.clone().endOf('month')) } }, { kouza2:kouza }, { jido:true }] }, { multi:true });
 
         if (shukkin > 0) {
             // 引落の自動出金を挿入

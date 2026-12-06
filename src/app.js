@@ -1666,53 +1666,6 @@ var viewApp = {
 webix.ready(async function(){
     webix.i18n.setLocale('ja-JP');
 
-    function keepCalendarOpenOnArrow(calendar){
-        if (calendar._appArrowSelectionGuard) return;
-        var guard = calendar._appArrowSelectionGuard = { active:false };
-        var callEvent = calendar.callEvent;
-        calendar.callEvent = function(name){
-            if (name == 'onAfterDateSelect' && guard.active) return true;
-            return callEvent.apply(this, arguments);
-        };
-    }
-
-    function markCalendarArrowSelection(calendar){
-        keepCalendarOpenOnArrow(calendar);
-        var guard = calendar._appArrowSelectionGuard;
-        guard.active = true;
-        setTimeout(function(){ guard.active = false; }, 0);
-    }
-
-    var dateEditorPopupInit = webix.editors.date.popupInit;
-    webix.editors.date.popupInit = function(popup){
-        var calendar = popup.getChildViews()[0];
-        keepCalendarOpenOnArrow(calendar);
-        document.addEventListener('keydown', function(e){
-            var code = e.which || e.keyCode;
-            if (!calendar.isVisible() || [37, 38, 39, 40].indexOf(code) == -1) return;
-            markCalendarArrowSelection(calendar);
-        }, true);
-        dateEditorPopupInit.call(this, popup);
-    };
-
-    document.addEventListener('keydown', function(e){
-        var code = e.which || e.keyCode;
-        if ([37, 38, 39, 40].indexOf(code) == -1) return;
-        var masterId = e.target.webix_master_id;
-        if (!masterId) return;
-        var datepicker = $$(masterId);
-        if (!datepicker || datepicker.config.view !== 'datepicker') return;
-        var popup = datepicker.getPopup();
-        if (!popup || !popup.isVisible()) return;
-        var calendar = popup.getList();
-        markCalendarArrowSelection(calendar);
-        if (code == 37 || code == 39) {
-            calendar.moveSelection(code == 37 ? 'left' : 'right', false, false);
-            e.preventDefault();
-            e.stopPropagation();
-        }
-    }, true);
-
     // メイン画面を初期化
     webix.ui(viewApp);
 
@@ -1868,9 +1821,6 @@ async function initApp() {
             var [err] = await data.upsertItem(datatable.config.target, item);
             if (err) {
                 webix.message('更新に失敗しました: ' + err, 'error');
-            }
-            else {
-                webix.message('更新しました: ');
             }
         };
         datatable.attachEvent('onBeforeEditStop', function(values, editor){
@@ -2065,6 +2015,14 @@ async function initApp() {
             datatable.attachEvent('onBeforeAdd', function(id, item){
                 item.hizuke = dateKijunbi0.getValue();
             });
+            // キー操作
+            webix.UIManager.addHotKey('F3', function(){
+                if (!datatable.isVisible()) return;
+                if (!datatable.config.editable) return;
+                datatable.editCancel();
+                webix.UIManager.setFocus(dateKijunbi0);
+                dateKijunbi0.getPopup().show(dateKijunbi0.getInputNode() || dateKijunbi0.$view);
+            });            
             // データ読込（置換）
             // →別個に実装
         }
@@ -2193,6 +2151,11 @@ async function initApp() {
         }
         // キー操作
         webix.UIManager.addHotKey('F2', function(){
+            if (datatable.config.dateKijunbi0) {
+                var dateKijunbi0 = $$(datatable.config.dateKijunbi0);
+                var popup = dateKijunbi0.getPopup();
+                popup.hide();
+            }
             if (!datatable.isVisible()) return;
             if (!datatable.config.editable) return;
             webix.UIManager.setFocus(datatable);
@@ -2785,6 +2748,9 @@ async function initApp() {
             if (err) {
                 webix.message('更新に失敗しました: ' + err);
             }
+            else {
+                webix.message('更新しました。');
+            }
             // 入出金推移を更新
             $$('subSuiiNyuShukkin').load();
         };
@@ -2864,7 +2830,10 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateNyukin(item);
             if (err) {
-                webix.message('更新に失敗しました: ');
+                webix.message('更新に失敗しました: ' + err);
+            }
+            else {
+                webix.message('更新しました。');
             }
         };
         // 削除時処理（置換）
@@ -2918,6 +2887,9 @@ async function initApp() {
             var [err] = await data.updateShukkin(item);
             if (err) {
                 webix.message('更新に失敗しました: ' + err);
+            }
+            else {
+                webix.message('更新しました。');
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
@@ -3056,7 +3028,10 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateNyukin(item);
             if (err) {
-                webix.message('更新に失敗しました: ');
+                webix.message('更新に失敗しました: ' + err);
+            }
+            else {
+                webix.message('更新しました。');
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
@@ -3115,7 +3090,10 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateZandaka(item);
             if (err) {
-                webix.message('更新に失敗しました: ');
+                webix.message('更新に失敗しました: ' + err);
+            }
+            else {
+                webix.message('更新しました。');
             }
             // 出金推移を更新
             $$('subSuiiShukkin').load();
@@ -3205,7 +3183,7 @@ async function initApp() {
                 selectKouza.callEvent('onAfterRender');
             });
             // 指定した口座で絞込
-            datatable.registerFilter(selectKouza, { columnId:"kouza1" }, {
+            datatable.registerFilter(selectKouza, { columnId:"kouza2" }, {
                 getValue:function(obj){
                     return function(kouza) {
                         return (obj.getValue() != '*') ? (kouza == obj.getValue()) : (kouza);
@@ -3219,7 +3197,7 @@ async function initApp() {
             // 入力の口座の初期値にする
             datatable.attachEvent('onBeforeAdd', function(id, item){
                 if (!datatable.config.editable) return;
-                item.kouza1 = selectKouza.getValue();
+                item.kouza2 = selectKouza.getValue();
             });
         })();
         // 更新時処理（追加）
@@ -3242,7 +3220,10 @@ async function initApp() {
         datatable.doUpdate = async function(item){
             var [err] = await data.updateKouzaIdo(item);
             if (err) {
-                webix.message('更新に失敗しました: ', 'error');
+                webix.message('更新に失敗しました: ' + err, 'error');
+            }
+            else {
+                webix.message('更新しました。');
             }
         };
         // [元金額]→[先金額]
@@ -3431,6 +3412,9 @@ async function initApp() {
             if (err) {
                 webix.message('更新に失敗しました: ' + err, 'error');
             }
+            else {
+                webix.message('更新しました。');
+            }
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
@@ -3439,6 +3423,9 @@ async function initApp() {
             if (err) {
                 webix.message('削除に失敗しました: ' + err, 'error');
                 datatable.undo();
+            }
+            else {
+                webix.message('削除しました。');
             }
         };
         // [入金元]→[費目]（置換）
@@ -3861,6 +3848,55 @@ async function initApp() {
                 });
             });
         });
+    })();
+
+    // キー操作
+    (() => {
+        function keepCalendarOpenOnArrow(calendar){
+            if (calendar._appArrowSelectionGuard) return;
+            var guard = calendar._appArrowSelectionGuard = { active:false };
+            var callEvent = calendar.callEvent;
+            calendar.callEvent = function(name){
+                if (name == 'onAfterDateSelect' && guard.active) return true;
+                return callEvent.apply(this, arguments);
+            };
+        }
+
+        function markCalendarArrowSelection(calendar){
+            keepCalendarOpenOnArrow(calendar);
+            var guard = calendar._appArrowSelectionGuard;
+            guard.active = true;
+            setTimeout(function(){ guard.active = false; }, 0);
+        }
+
+        webix.editors.date.popupInit = function(popup){
+            var calendar = popup.getChildViews()[0];
+            keepCalendarOpenOnArrow(calendar);
+            document.addEventListener('keydown', function(e){
+                var code = e.which || e.keyCode;
+                if (!calendar.isVisible() || [37, 38, 39, 40].indexOf(code) == -1) return;
+                markCalendarArrowSelection(calendar);
+            }, true);
+            webix.editors.date.popupInit.call(this, popup);
+        };
+
+        document.addEventListener('keydown', function(e){
+            var code = e.which || e.keyCode;
+            if ([37, 38, 39, 40].indexOf(code) == -1) return;
+            var masterId = e.target.webix_master_id;
+            if (!masterId) return;
+            var datepicker = $$(masterId);
+            if (!datepicker || datepicker.config.view !== 'datepicker') return;
+            var popup = datepicker.getPopup();
+            if (!popup || !popup.isVisible()) return;
+            var calendar = popup.getList();
+            markCalendarArrowSelection(calendar);
+            if (code == 37 || code == 39) {
+                calendar.moveSelection(code == 37 ? 'left' : 'right', false, false);
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, true);
     })();
 }
 
