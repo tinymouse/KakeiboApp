@@ -3878,16 +3878,13 @@ async function initApp() {
             setTimeout(function(){ guard.active = false; }, 0);
         }
 
-        var datePopupInit = webix.editors.date.popupInit;
         webix.editors.date.popupInit = function(popup){
             var calendar = popup.getChildViews()[0];
-            keepCalendarOpenOnArrow(calendar);
-            document.addEventListener('keydown', function(e){
-                var code = e.which || e.keyCode;
-                if (!calendar.isVisible() || [37, 38, 39, 40].indexOf(code) == -1) return;
-                markCalendarArrowSelection(calendar);
-            }, true);
-            datePopupInit.call(this, popup);
+            webix.event(calendar.$view, 'click', function(e){
+                if (e.target.closest && e.target.closest('.webix_cal_day')) {
+                    webix.callEvent('onEditEnd', [calendar.getSelectedDate()]);
+                }
+            });
         };
 
         document.addEventListener('keydown', function(e){
