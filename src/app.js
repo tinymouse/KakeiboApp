@@ -2231,6 +2231,11 @@ async function initApp() {
             if (!datatable.config.editable) return;
             webix.delay(() => { datatable.editNext(true, datatable.currentCell) }, datatable);
         });
+        datatable.attachEvent('onAfterEditStop', function(values, editor){
+            if (editor.config.editor == 'richselect') {
+                webix.UIManager.setFocus(datatable, true);
+            }
+        });
         webix.UIManager.addHotKey('F1', function(){
             datatable.editCancel();
             $$('viewHome').show();
