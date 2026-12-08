@@ -689,10 +689,10 @@ var viewTorokuShukkin = {
                         }
                     },
                     target:'storeTorokuNyukin',
-                    dateKijunbi0:'dateTorokuNyukin0',
-                    dateKijunbi1:'dateTorokuNyukin1',
-                    selectKouza:'selectNyukinKouza',
-                    selectHimoku:'selectNyukinHimoku',
+                    dateKijunbi0:'dateTorokuShukkin0',
+                    dateKijunbi1:'dateTorokuShukkin1',
+                    selectKouza:'selectShukkinKouza',
+                    selectHimoku:'selectShukkinHimoku',
                     buttonDelete:'subDeleteNyukin',
                     parent:'subviewTorokuNyukin'
                 },
@@ -2027,14 +2027,6 @@ async function initApp() {
             datatable.attachEvent('onBeforeAdd', function(id, item){
                 item.hizuke = dateKijunbi0.getValue();
             });
-            // キー操作
-            webix.UIManager.addHotKey('F3', function(){
-                if (!datatable.isVisible()) return;
-                if (!datatable.config.editable) return;
-                datatable.editCancel();
-                webix.UIManager.setFocus(dateKijunbi0);
-                dateKijunbi0.getPopup().show(dateKijunbi0.getInputNode() || dateKijunbi0.$view);
-            });            
             // データ読込（置換）
             // →別個に実装
         }
@@ -2208,6 +2200,16 @@ async function initApp() {
             });
         }
         // キー操作
+        webix.UIManager.addHotKey('F3', function(){
+            if (!datatable.config.dateKijunbi0) return;
+            var dateKijunbi0 = $$(datatable.config.dateKijunbi0);
+            if (!datatable.isVisible()) return;
+            if (!datatable.config.editable) return;
+            datatable.editCancel();
+            webix.UIManager.setFocus(dateKijunbi0);
+            var popup = dateKijunbi0.getPopup();
+            popup.show(dateKijunbi0.getInputNode() || dateKijunbi0.$view);
+        });            
         webix.UIManager.addHotKey('F2', function(){
             if (datatable.config.dateKijunbi0) {
                 var dateKijunbi0 = $$(datatable.config.dateKijunbi0);
