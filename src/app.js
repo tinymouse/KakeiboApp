@@ -1079,7 +1079,9 @@ var viewSuiiNyuShukkin = {
                 { view:'datepicker', id:'dateSuiiNyuShukkin1', label:"先頭日", date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'datepicker', id:'dateSuiiNyuShukkin2', label:'最終日', date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'richselect', id:'selectSuiiNyuShukkinKouza', label:"口座", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },
-            /*  { view:'richselect', id:'selectSuiiNyuShukkinHimoku', label:"費目", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },  */
+                { view:'richselect', id:'selectSuiiNyuShukkinSaki', label:"出金先", options:[], width:150, labelWidth:48, labelAlign:'right', value:'*' },
+                { view:'richselect', id:'selectSuiiNyuShukkinMoto', label:"入金元", options:[], width:150, labelWidth:48, labelAlign:'right', value:'*' },
+                { view:'richselect', id:'selectSuiiNyuShukkinHimoku', label:"費目", options:[], width:150, labelWidth:48, labelAlign:'right', value:'*' },
                 { },
             ]
         },
@@ -1116,7 +1118,9 @@ var viewSuiiNyuShukkin = {
             dateKijunbi1:'dateSuiiNyuShukkin1',
             dateKijunbi2:'dateSuiiNyuShukkin2',
             selectKouza:'selectSuiiNyuShukkinKouza',
-        /*  selectHimoku:'selectSuiiNyuShukkinHimoku',  */
+            selectHimoku:'selectSuiiNyuShukkinHimoku',
+            selectSaki:'selectSuiiNyuShukkinSaki',
+            selectMoto:'selectSuiiNyuShukkinMoto',
             parent:'viewSuiiNyuShukkin'
         },
     ],
@@ -2155,6 +2159,52 @@ async function initApp() {
             datatable.attachEvent('onBeforeAdd', function(id, item){
                 if (!datatable.config.editable) return;
                 item.himoku = selectShukkinSaki.getValue();
+            });
+        }
+        // 出金先の指定あるとき
+        if (datatable.config.selectSaki) {
+            var selectSaki = $$(datatable.config.selectSaki);
+            selectSaki.attachEvent('onAfterRender', function(){
+                var list = selectSaki.getList();
+                list.clearAll();
+                list.parse(dataShukkinSakiKouzaWithAll());
+            });
+            selectSaki.attachEvent('onFocus', function(){
+                selectSaki.callEvent('onAfterRender');
+            });
+            datatable.registerFilter(selectSaki, { columnId:'saki' }, {
+                getValue:function(obj){
+                    return function(saki) {
+                        return (obj.getValue() == '*') || (saki == obj.getValue());
+                    };
+                },
+            });
+            selectSaki.attachEvent('onChange', function(newv, oldv){
+                datatable.filterByAll();
+                datatable.render();
+            });
+        }
+        // 入金元の指定あるとき
+        if (datatable.config.selectMoto) {
+            var selectMoto = $$(datatable.config.selectMoto);
+            selectMoto.attachEvent('onAfterRender', function(){
+                var list = selectMoto.getList();
+                list.clearAll();
+                list.parse(dataNyukinMotoKouzaWithAll());
+            });
+            selectMoto.attachEvent('onFocus', function(){
+                selectMoto.callEvent('onAfterRender');
+            });
+            datatable.registerFilter(selectMoto, { columnId:'moto' }, {
+                getValue:function(obj){
+                    return function(moto) {
+                        return (obj.getValue() == '*') || (moto == obj.getValue());
+                    };
+                },
+            });
+            selectMoto.attachEvent('onChange', function(newv, oldv){
+                datatable.filterByAll();
+                datatable.render();
             });
         }
         // キー操作
@@ -4107,10 +4157,22 @@ function dataNyukinMotoKouza() {
     return buf;
 }
 
+function dataNyukinMotoKouzaWithAll() {
+    var items = dataNyukinMotoKouza();
+    items.unshift({ id:'*', value:"(全て)" });
+    return items;
+}
+
 function dataShukkinSakiKouza() {
     var buf = [].concat(_dataSetteiKouza.sort(function(a, b){ return (a.no > b.no) ? 1 : -1; }));
     buf = buf.concat(_dataSetteiShukkinSaki.sort(function(a, b){ return (a.no > b.no) ? 1 : -1; }));
     return buf;
+}
+
+function dataShukkinSakiKouzaWithAll() {
+    var items = dataShukkinSakiKouza();
+    items.unshift({ id:'*', value:"(全て)" });
+    return items;
 }
 
 var _dataShubetsuKouza = [];
