@@ -1619,6 +1619,13 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
         });
         logger.debug('*kingaku:', shukkin);
 
+        // 自動でない出金を確認
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gte:formatHizuke(hikibi.clone().startOf('month')) } }, { hizuke:{ $lte:formatHizuke(hikibi.clone().endOf('month')) } }, { kouza2:kouza }, { $not:{ jido:true } }] }, { multi:true });
+        if (items[0]) {
+            logger.debug('kouzaido skipped:', formatObj(items[0]));
+            return;  // 以降の処理しない
+        }
+
         // 既存の自動出金は削除
         await storeTorokuKouzaIdo.remove({ $and:[{ hizuke:{ $gte:formatHizuke(hikibi.clone().startOf('month')) } }, { hizuke:{ $lte:formatHizuke(hikibi.clone().endOf('month')) } }, { kouza2:kouza }, { jido:true }] }, { multi:true });
 
