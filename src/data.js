@@ -1579,22 +1579,22 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
 
         // クレジット設定を確認
         var items = await storeSetteiCredit.findAsync({ value:kouza }).sort({ kouza:1 });
-
         if (!items[0]) {
             return;    // 以降の処理しない
         }
 
-        var simebi = moment(hizuke).date(Number(items[0].simebi));
-        if (simebi.isAfter(moment(hizuke).endOf('month'))){
-            simebi = moment(hizuke).endOf('month');
-        }
+        var closingDay = Number(items[0].simebi);
+        var closingMonth = moment(hizuke).startOf('month');
+        var simebi = closingMonth.clone().date(Math.min(closingDay, closingMonth.daysInMonth()));
         if (simebi.isSameOrAfter(hizuke)){
             simebi0 = simebi.clone();
-            simebi1 = moment(simebi).add(-1,'months');
+            var previousMonth = closingMonth.clone().subtract(1,'months');
+            simebi1 = previousMonth.date(Math.min(closingDay, previousMonth.daysInMonth()));
         }
         else {
             simebi1 = simebi.clone();
-            simebi0 = moment(simebi).add(1,'months');
+            var nextMonth = closingMonth.clone().add(1,'months');
+            simebi0 = nextMonth.date(Math.min(closingDay, nextMonth.daysInMonth()));
         }
         logger.debug('*simebi:', formatHizuke(simebi0));
 
