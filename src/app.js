@@ -353,7 +353,7 @@ var viewSetteiJidoShukkin = {
                 { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwakeWithNull', filterby:'himoku' },
                 { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo', required:true },
                 { id:'shosai', header:"詳細", editor:'text' },
-                { id:'kingaku1', header:"振込金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
+                { id:'kingaku1', header:"通帳金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
                 { id:'kingaku3', header:"差額", format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
                 { id:'himoku3', header:"差額の費目", editor:'richselect', collection:[], source:'dataSetteiHimokuWithNull', shubetsu:'2' },
                 { id:'uchiwake3', header:"差額の内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwakeWithNull', filterby:'himoku3' },
@@ -2751,16 +2751,16 @@ async function initApp() {
         //  if (!values.value) return;
             var item = datatable.getItem(editor.row);
             item.kingaku = values.value;
-            item.kingaku3 = item.kingaku1 ? Number(item.kingaku) - Number(item.kingaku1) : null;  // 差額をセット
+            item.kingaku3 = item.kingaku1 ? Number(item.kingaku1) - Number(item.kingaku) : null;  // 差額をセット
             datatable.updateHimoku3(item);  // 差額の費目をセット
         });
-        // [振込金額]→[差額]
+        // [通帳金額]→[差額]
         datatable.attachEvent('onBeforeEditStop', function(values, editor){
             if (editor.column != 'kingaku1') return;
         //  if (!values.value) return;
             var item = datatable.getItem(editor.row);
-            item.kingaku = values.value;
-            item.kingaku3 = item.kingaku1 ? Number(item.kingaku) - Number(item.kingaku1) : null;  // 差額をセット
+            item.kingaku1 = values.value;
+            item.kingaku3 = item.kingaku1 ? Number(item.kingaku1) - Number(item.kingaku) : null;  // 差額をセット
             datatable.updateHimoku3(item);  // 差額の費目をセット
         });
         // [差額]→[差額の費目]

@@ -2000,7 +2000,7 @@ async function getJidoShukkinBtwn(hizuke1, hizuke2, item) {
                     ...(item.kingaku1 && { kingaku1: Number(item.kingaku1) }),
                     ...(item.kingaku3 && { kingaku3: Number(item.kingaku3) }),
                     ...(item.himoku3 && { himoku3: item.himoku3 }),
-                    ...(item.uchiwake3 && { himoku3: item.uchiwake3 }),
+                    ...(item.uchiwake3 && { uchiwake3: item.uchiwake3 }),
                     jido: true,
                 };
                 // 既に登録あるか
