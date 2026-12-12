@@ -3904,7 +3904,7 @@ async function initApp() {
             });
         });
         [
-            'selectZandakaKouza', 'selectNyukinKouza', 'selectShukkinKouza', 'selectKouzaIdoMoto', 'selectKouzaIdoSaki', 'selectSuiiZandakaKouza', 'selectSuiiNyukinKouza', 'selectSuiiShukkinKouza', 'selectSuiiNyuShukkinKouza'
+            'selectZandakaKouza', 'selectNyukinKouza', 'selectShukkinKouza', 'selectKouzaIdoMoto', 'selectSuiiZandakaKouza', 'selectSuiiNyukinKouza', 'selectSuiiShukkinKouza', 'selectSuiiNyuShukkinKouza'
         ]
         .forEach(function(obj1, index, array){
             array.forEach(function(obj2, index){
