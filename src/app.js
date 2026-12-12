@@ -3049,7 +3049,7 @@ async function initApp() {
                 webix.message('取得に失敗しました: ' + item.saki);
                 return false;
             }
-            if (!saki.himoku) return;
+            if (!saki.himoku3) return;
             item.himoku3 = saki.himoku3;
             item.uchiwake3 = saki.uchiwake3;
         };
