@@ -824,6 +824,7 @@ var viewTorokuKouzaIdo = {
                 { view:'label', label:"[口座間入出金登録]", autowidth:true },
                 { view:'datepicker', id:'dateTorokuKouzaIdo1', label:"先頭日", date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'datepicker', id:'dateTorokuKouzaIdo0', label:"基準日", date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
+                { view:'richselect', id:'selectKouzaIdoMoto', label:"元口座", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },
                 { view:'richselect', id:'selectKouzaIdoSaki', label:"先口座", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },
                 { view:'button', id:'buttonDeleteKouzaIdo', type:'icon', icon:'mdi mdi-close', label:"行削除", autowidth:true },
                 { },
@@ -3238,7 +3239,16 @@ async function initApp() {
         };
         // 口座による絞込（独自）
         (() => {
+            var selectKouzaMoto = $$('selectKouzaIdoMoto');
             var selectKouza = $$('selectKouzaIdoSaki');
+            selectKouzaMoto.attachEvent('onAfterRender', function(){
+                var list = selectKouzaMoto.getList();
+                list.clearAll();
+                list.parse(dataSetteiKouzaWithAll());
+            });
+            selectKouzaMoto.attachEvent('onFocus', function(){
+                selectKouzaMoto.callEvent('onAfterRender');
+            });
             selectKouza.attachEvent('onAfterRender', function(){
                 var list = selectKouza.getList();
                 list.clearAll();
@@ -3247,6 +3257,14 @@ async function initApp() {
             selectKouza.attachEvent('onFocus', function(){
                 selectKouza.callEvent('onAfterRender');
             });
+            // 指定した元口座で絞込
+            datatable.registerFilter(selectKouzaMoto, { columnId:"kouza1" }, {
+                getValue:function(obj){
+                    return function(kouza) {
+                        return (obj.getValue() != '*') ? (kouza == obj.getValue()) : (kouza);
+                    };
+                },
+            });
             // 指定した口座で絞込
             datatable.registerFilter(selectKouza, { columnId:"kouza2" }, {
                 getValue:function(obj){
@@ -3254,6 +3272,10 @@ async function initApp() {
                         return (obj.getValue() != '*') ? (kouza == obj.getValue()) : (kouza);
                     };
                 },
+            });
+            selectKouzaMoto.attachEvent('onChange', function(newv, oldv){
+                datatable.filterByAll();
+                datatable.render();
             });
             selectKouza.attachEvent('onChange', function(newv, oldv){
                 datatable.filterByAll();
@@ -3882,7 +3904,7 @@ async function initApp() {
             });
         });
         [
-            'selectZandakaKouza', 'selectNyukinKouza', 'selectShukkinKouza', 'selectKouzaIdoSaki', 'selectSuiiZandakaKouza', 'selectSuiiNyukinKouza', 'selectSuiiShukkinKouza', 'selectSuiiNyuShukkinKouza'
+            'selectZandakaKouza', 'selectNyukinKouza', 'selectShukkinKouza', 'selectKouzaIdoMoto', 'selectKouzaIdoSaki', 'selectSuiiZandakaKouza', 'selectSuiiNyukinKouza', 'selectSuiiShukkinKouza', 'selectSuiiNyuShukkinKouza'
         ]
         .forEach(function(obj1, index, array){
             array.forEach(function(obj2, index){

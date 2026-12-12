@@ -1113,7 +1113,7 @@ async function setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke0, kingaku0, kouza)
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza2:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            nyukin += Nz(item.kingaku1);
+            nyukin += Nz(item.kingaku2);
         });
 
         // 指定された期間の推定出金を計算
