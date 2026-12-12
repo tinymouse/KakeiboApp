@@ -2109,7 +2109,7 @@ async function initApp() {
             datatable.registerFilter(selectHimoku, { columnId:'himoku' }, {
                 getValue:function(obj){
                     return function(himoku) {
-                        return (obj.getValue() != '*') ? (himoku == obj.getValue()) : (himoku);
+                        return (obj.getValue() == '*') || (himoku == obj.getValue());
                     };
                 },
             });
@@ -3239,26 +3239,26 @@ async function initApp() {
         };
         // 口座による絞込（独自）
         (() => {
-            var selectKouzaMoto = $$('selectKouzaIdoMoto');
-            var selectKouza = $$('selectKouzaIdoSaki');
-            selectKouzaMoto.attachEvent('onAfterRender', function(){
-                var list = selectKouzaMoto.getList();
+            var selectKouza1 = $$('selectKouzaIdoMoto');
+            var selectKouza2 = $$('selectKouzaIdoSaki');
+            selectKouza1.attachEvent('onAfterRender', function(){
+                var list = selectKouza1.getList();
                 list.clearAll();
                 list.parse(dataSetteiKouzaWithAll());
             });
-            selectKouzaMoto.attachEvent('onFocus', function(){
-                selectKouzaMoto.callEvent('onAfterRender');
+            selectKouza1.attachEvent('onFocus', function(){
+                selectKouza1.callEvent('onAfterRender');
             });
-            selectKouza.attachEvent('onAfterRender', function(){
-                var list = selectKouza.getList();
+            selectKouza2.attachEvent('onAfterRender', function(){
+                var list = selectKouza2.getList();
                 list.clearAll();
                 list.parse(dataSetteiKouzaWithAll());
             });
-            selectKouza.attachEvent('onFocus', function(){
-                selectKouza.callEvent('onAfterRender');
+            selectKouza2.attachEvent('onFocus', function(){
+                selectKouza2.callEvent('onAfterRender');
             });
             // 指定した元口座で絞込
-            datatable.registerFilter(selectKouzaMoto, { columnId:"kouza1" }, {
+            datatable.registerFilter(selectKouza1, { columnId:"kouza1" }, {
                 getValue:function(obj){
                     return function(kouza) {
                         return (obj.getValue() != '*') ? (kouza == obj.getValue()) : (kouza);
@@ -3266,25 +3266,26 @@ async function initApp() {
                 },
             });
             // 指定した口座で絞込
-            datatable.registerFilter(selectKouza, { columnId:"kouza2" }, {
+            datatable.registerFilter(selectKouza2, { columnId:"kouza2" }, {
                 getValue:function(obj){
                     return function(kouza) {
                         return (obj.getValue() != '*') ? (kouza == obj.getValue()) : (kouza);
                     };
                 },
             });
-            selectKouzaMoto.attachEvent('onChange', function(newv, oldv){
+            selectKouza1.attachEvent('onChange', function(newv, oldv){
                 datatable.filterByAll();
                 datatable.render();
             });
-            selectKouza.attachEvent('onChange', function(newv, oldv){
+            selectKouza2.attachEvent('onChange', function(newv, oldv){
                 datatable.filterByAll();
                 datatable.render();
             });
             // 入力の口座の初期値にする
             datatable.attachEvent('onBeforeAdd', function(id, item){
                 if (!datatable.config.editable) return;
-                item.kouza2 = selectKouza.getValue();
+                item.kouza1 = selectKouza1.getValue();
+                item.kouza2 = selectKouza2.getValue();
             });
         })();
         // 更新時処理（追加）
