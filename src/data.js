@@ -2128,7 +2128,6 @@ async function getSuiiShukkin(cond) {
         var items = await storeTorokuShukkin.findAsync(_cond);
         if (items) {
             items.forEach(function(item, index){
-                item.kingaku -= Nz(item.kingaku3);
                 item.shukkin = item.kingaku;
             });
             buf = buf.concat(items);
