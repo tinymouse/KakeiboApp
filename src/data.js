@@ -458,12 +458,20 @@ function formatHizuke(hizuke) {
     return moment(hizuke).format('YYYY-MM-DD');
 }
 
+function ifnull(value, ifvalue) {
+    return (value) ? value : ifvalue;
+}
+
+function nullif(value, ifvalue) {
+    return (value == ifvalue) ? null : value;
+}
+
 function Nz(value) {
     return (value) ? Number(value) : 0;
 }
 
 function getShukkinKingaku(item) {
-    return item.kingaku1 != null && item.kingaku1 !== '' ? Nz(item.kingaku1) : Nz(item.kingaku);
+    return Nz(ifnull(item.kingaku1, item.kingaku));
 }
 
 function uid() {
@@ -1099,13 +1107,13 @@ async function setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke0, kingaku0, kouza)
         // 指定された期間の出金実績
         var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            shukkin += getShukkinKingaku(item);
+            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
         });
 
         // 指定された期間の口座間出金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza1:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            shukkin += Nz(item.kingaku1);
+            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
         });
 
         // 指定された期間の入金実績
@@ -1117,7 +1125,7 @@ async function setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke0, kingaku0, kouza)
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza2:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            nyukin += Nz(item.kingaku2);
+            nyukin += Nz(ifnull(item.kingaku2,item.kingaku));
         });
 
         // 指定された期間の推定出金を計算
@@ -1239,25 +1247,25 @@ async function setSuiteiZandakaAt(hizuke, kouza){
         // 指定された期間の出金実績
         var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza:kouza }] });
         (items || []).forEach(function(item, index) {
-            shukkin += getShukkinKingaku(item);
+            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
         });
 
         // 指定された期間の口座間出金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza1: kouza }] });
         (items || []).forEach(function(item, index) {
-            shukkin += Nz(item.kingaku1);
+            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
         });
 
         // 指定された期間の入金実績
         var items = await storeTorokuNyukin.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(item.kingaku);
+            nyukin += Nz(ifnull(item.kingaku1,item.kingaku));
         });
 
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza2:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(item.kingaku2);
+            nyukin += Nz(ifnull(item.kingaku2,item.kingaku));
         });
 
         // 推定残高を計算

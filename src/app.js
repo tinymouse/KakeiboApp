@@ -4302,7 +4302,7 @@ function formatHizuke(hizuke) {
 }
 
 function ifnull(value, ifvalue) {
-    return (value) ? Number(value) : ifvalue;
+    return (value) ? value : ifvalue;
 }
 
 function nullif(value, ifvalue) {
