@@ -1595,18 +1595,18 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
             return;    // 以降の処理しない
         }
 
-        var closingDay = Number(items[0].simebi);
-        var closingMonth = moment(hizuke).startOf('month');
-        var simebi = closingMonth.clone().date(Math.min(closingDay, closingMonth.daysInMonth()));
+        var closeDay = Number(items[0].simebi);
+        var closeMonth = moment(hizuke).startOf('month');
+        var simebi = closeMonth.clone().date(Math.min(closeDay, closeMonth.daysInMonth()));
         if (simebi.isSameOrAfter(hizuke)){
             simebi0 = simebi.clone();
-            var previousMonth = closingMonth.clone().subtract(1,'months');
-            simebi1 = previousMonth.date(Math.min(closingDay, previousMonth.daysInMonth()));
+            var prevMonth = closeMonth.clone().subtract(1,'months');
+            simebi1 = prevMonth.date(Math.min(closeDay, prevMonth.daysInMonth()));
         }
         else {
             simebi1 = simebi.clone();
-            var nextMonth = closingMonth.clone().add(1,'months');
-            simebi0 = nextMonth.date(Math.min(closingDay, nextMonth.daysInMonth()));
+            var nextMonth = closeMonth.clone().add(1,'months');
+            simebi0 = nextMonth.date(Math.min(closeDay, nextMonth.daysInMonth()));
         }
         logger.debug('*simebi:', formatHizuke(simebi0));
 

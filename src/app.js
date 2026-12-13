@@ -1873,6 +1873,7 @@ async function initApp() {
             return datatable.doDelete(id);
         });
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteItem(datatable.config.target, item);
             if (err) {
