@@ -440,7 +440,7 @@ const dataHikibi = [
 // 頻度
 const dataHindo = [
     { id:'1', value:"日常的", no:1 },
-    { id:'9', value:"不定期", no:2 },
+    { id:'9', value:"一時的", no:2 },
 ];
 
 // 休日対応

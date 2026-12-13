@@ -1098,6 +1098,7 @@ var viewSuiiNyuShukkin = {
                 { id:'moto', header:"入金元", editor:'richselect', collection:[], source:'dataNyukinMotoKouza', required:true },
                 { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2', required:true },
                 { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwakeWithNull', filterby:'himoku' },
+                { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo' },
                 { id:'shosai', header:"詳細", editor:'text' },
             ],
             select:'row',
