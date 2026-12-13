@@ -2363,6 +2363,7 @@ async function initApp() {
         });
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteKouza(item);
             if (err) {
@@ -2457,6 +2458,7 @@ async function initApp() {
         });
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteHimoku(item);
             if (err) {
@@ -2531,6 +2533,7 @@ async function initApp() {
         });
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteUchiwake(item);
             if (err) {
@@ -2605,6 +2608,7 @@ async function initApp() {
         });
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteNyukinMoto(item);
             if (err) {
@@ -2679,6 +2683,7 @@ async function initApp() {
         });
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteShukkinSaki(item);
             if (err) {
@@ -2700,6 +2705,7 @@ async function initApp() {
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteCredit(item);
             if (err) {
@@ -2840,6 +2846,7 @@ async function initApp() {
         }
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteZandaka(item);
             if (err) {
@@ -2905,6 +2912,7 @@ async function initApp() {
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteNyukin(item);
             if (err) {
@@ -2965,6 +2973,7 @@ async function initApp() {
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteShukkin(item);
             if (err) {
@@ -3107,6 +3116,7 @@ async function initApp() {
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteNyukin(item);
             if (err) {
@@ -3184,6 +3194,7 @@ async function initApp() {
         }
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteZandaka(item);
             if (err) {
@@ -3394,6 +3405,7 @@ async function initApp() {
         }
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteKouzaIdo(item);
             if (err) {
@@ -3508,6 +3520,7 @@ async function initApp() {
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
+            datatable.editCancel();
             var item = datatable.getItem(id);
             var [err] = await data.deleteDojiNyushukin(item);
             if (err) {
