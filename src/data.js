@@ -1189,7 +1189,8 @@ async function delSuiteiZandakaBtwn(hizuke1, hizuke0, kouza) {
 async function delSuiteiZandakaAt(hizuke, kouza) {
     logger.debug("delSuiteiZandakaAt(hizuke:{0}, kouza:{1})".format(hizuke, kouza));
 
-    await delSuiteiZandakaBtwn(hizuke, hizuke, kouza);
+    var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(hizuke) }, { kouza:kouza }, { suitei:true }] }, { multi:true });
+    logger.debug('zandaka removed: {0} kouza:{1} ({2})'.format(hizuke, kouza, num));
 }
 
 // 指定された期間の入出金実績から推定残高を計算してセット
@@ -1351,24 +1352,16 @@ async function updateNyushukin(target, item) {
         // 指定した日付の直後の自動口座移動（引落）を更新
         await updateJidoKouzaIdoOf(hizuke, kouza);
 
-    /*  // 既存の推定残高を削除
-        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(hizuke) }, { kouza:kouza }, { suitei:true }] }, { multi:true });
-
-        // 指定した日付の推定残高を計算してセット
-        await setSuiteiZandakaAt(hizuke, kouza);  */
-
         // 前回と今回の日付と口座が同じなら
         if (moment(hizuke9).isSame(hizuke,'d') && kouza9 == kouza) {
             return;  // 以降の処理しない
         }
 
-        // 既存の推定残高を削除
-        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(hizuke9) }, { kouza:kouza9 }, { suitei:true }] }, { multi:true });
-        logger.debug('shukkin removed: {0} kouza:{1} ({2})'.format(hizuke9, kouza9, num));
-
         // 指定した入出金実績と前後の残高登録と入出金実績から推定出金をセット
         await updateSuiteiShukkinAccNyushukkinOf(hizuke9, kouza9);
 
+        // 既存の推定残高を削除
+        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(hizuke9) }, { kouza:kouza9 }, { suitei:true }] }, { multi:true });
         // 指定した入出金実績と以前の入出金実績から推定残高をセット
         await updateSuiteiZandakaAccNyushukkinOf(hizuke9, kouza9);
 
@@ -1378,11 +1371,18 @@ async function updateNyushukin(target, item) {
         // 指定した日付の直後の自動口座移動（引落）を更新
         await updateJidoKouzaIdoOf(hizuke9, kouza9);
 
-    /*  // 既存の推定残高を削除
-        var num = await storeTorokuZandaka.removeAsync({ $and:[{ hizuke:formatHizuke(hizuke) }, { kouza:kouza }, { suitei:true }] }, { multi:true });
+        // 前回と今回の日付が同じ（口座が異なる）なら
+        if (moment(hizuke9).isSame(hizuke,'d')) {
+            return;  // 以降の処理しない
+        }
 
-        // 指定した日付の推定残高を計算してセット
-        await setSuiteiZandakaAt(hizuke, kouza);  */
+        var hizuke1 = moment(hizuke).isBefore(hizuke9) ? hizuke : hizuke9;
+        var hizuke2 = moment(hizuke).isAfter(hizuke9) ? hizuke : hizuke9;
+
+        // 既存の推定残高を削除
+        await delSuiteiZandakaBtwn(hizuke1, hizuke2, kouza);
+        // 指定した入出金実績と以前の入出金実績から推定残高をセット
+        await updateSuiteiZandakaAccNyushukkinOf(hizuke1, kouza);
     }
     catch (err) {
        logger.error('updateNyushukkin() failed.', err.message);
@@ -1532,6 +1532,12 @@ async function updateSuiteiZandakaAccZandakaOf(hizuke, kingaku, kouza) {
         
         // 以降の最初の残高登録
         var items = await storeTorokuZandaka.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke) } }, { kouza:kouza }, { $not:{ suitei:true } }] }).sort({ hizuke:1 });
+        if (items[0]) {
+            hizuke2 = (moment(items[0].hizuke).isAfter(hizuke2)) ? items[0].hizuke : hizuke2;
+        }
+
+        // 集計で作成された推定残高
+        var items = await storeTorokuZandaka.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke) } }, { kouza:kouza }, { suitei:true }] }).sort({ hizuke:-1 });
         if (items[0]) {
             hizuke2 = (moment(items[0].hizuke).isAfter(hizuke2)) ? items[0].hizuke : hizuke2;
         }
