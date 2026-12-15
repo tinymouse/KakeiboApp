@@ -869,14 +869,18 @@ async function updateZandaka(item) {
     item.hizuke9 = formatHizuke(item.hizuke9); item.kingaku9 = Number(item.kingaku9);
 
     try {
-        var hizuke = item.hizuke; var kouza = item.kouza; var kingaku = item.kingaku;    // 今回の残高登録
-        var hizuke9 = item.hizuke9; var kouza9 = item.kouza9; var kingaku9 = item.kingaku9;    // 前回の残高登録
+        var hizuke = item.hizuke; var kouza = item.kouza;    // 今回の残高登録
+        var hizuke9 = item.hizuke9; var kouza9 = item.kouza9;     // 前回の残高登録
         var hizuke1 = null; var kingaku1 = null;    // 直前の残高登録
         var hizuke2 = null; var kingaku2 = null;    // 直後の残高登録
 
         // 今回の残高を更新
         await storeTorokuZandaka.updateAsync({ id:item.id }, item, { upsert:true });
         logger.debug('zandaka updated:', formatObj(item));
+
+        // 同じ日付・口座に複数の残高登録がある場合に対応
+        var items = await storeTorokuZandaka.findAsync({ $and:[{ hizuke:formatHizuke(hizuke) }, { kouza:kouza }, { $not:{ suitei:true } }]});
+        var kingaku = items.reduce(function(sum, item){ return sum + Nz(item.kingaku); }, 0);
 
         // 直前の残高に対して
         var items = await storeTorokuZandaka.findAsync({ $and:[{ hizuke:{ $lt:formatHizuke(hizuke) } }, { kouza:kouza }, { $not:{ suitei:true } }] }).sort({ hizuke:-1 });
@@ -974,7 +978,7 @@ async function updateZandaka(item) {
         }
 
         // 指定した残高登録の以降の入出金実績から推定残高をセット
-        await updateSuiteiZandakaAccZandakaOf(hizuke9, kingaku9, kouza9);
+        await updateSuiteiZandakaAccZandakaOf(hizuke9, kouza9);
 
         // 指定した日付の直後の自動口座移動（引落）を更新
         await updateJidoKouzaIdoOf(hizuke9, kouza9);
@@ -1050,14 +1054,25 @@ async function deleteZandaka(item) {
             await delSuiteiZandakaBtwn(hizuke, hizuke2, kouza);
         }
 
-        if (hizuke1 && hizuke2) {
-            // 推定出金を計算してセット
+        // 同じ日付・口座の残りの残高登録を合計
+        var items = await storeTorokuZandaka.findAsync({ $and:[{ hizuke:formatHizuke(hizuke) }, { kouza:kouza }, { $not:{ suitei:true } }]});
+        var kingaku = items.reduce(function(sum, item){ return sum + Nz(item.kingaku); }, 0);
+        var hizuke0 = (kingaku != 0) ? hizuke : null;
+
+        // 推定出金を計算してセット
+        if (hizuke1 && hizuke2 && !hizuke0) {
             await setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke2, kingaku2, kouza);
+        }
+        else if (hizuke1 && hizuke0) {
+            await setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke, kingaku, kouza);
+        }
+        else if (hizuke2 && hizuke0) {
+            await setSuiteiShukkinBtwn(hizuke, kingaku, hizuke2, kingaku2, kouza);
         }
 
         if (hizuke1) {
             // 指定した残高登録の以降の入出金実績から推定残高をセット
-            await updateSuiteiZandakaAccZandakaOf(hizuke1, kingaku1, kouza);
+            await updateSuiteiZandakaAccZandakaOf(hizuke1, kouza);
         }
 
         // 指定した日付の直後の自動口座移動（引落）を更新
@@ -1067,6 +1082,22 @@ async function deleteZandaka(item) {
         logger.error('deleteZandaka() failed.', err.message);
         throw err;
     }
+}
+
+// 指定した日付・口座の残高登録を合計
+async function sumZandakaAt(hizuke, kouza) {
+    var kingaku = 0;
+    var items = await storeTorokuZandaka.findAsync({
+        $and:[
+            { hizuke:formatHizuke(hizuke) },
+            { kouza:kouza },
+            { $not:{ suitei:true } }
+        ]
+    });
+    (items || []).forEach(function(item) {
+        kingaku += Nz(item.kingaku);
+    });
+    return kingaku;
 }
 
 // 指定された期間の既存の推定出金を削除
@@ -1500,8 +1531,8 @@ async function updateSuiteiShukkinAccNyushukkinOf(hizuke, kouza) {
 }
 
 // 指定した残高登録と以降の入出金実績から推定残高をセット
-async function updateSuiteiZandakaAccZandakaOf(hizuke, kingaku, kouza) {
-    logger.debug("updateSuiteiZandakaAccZandakaOf(hizuke:{0}, kingaku:{1}, kouza:{2})".format(hizuke, kingaku, kouza));
+async function updateSuiteiZandakaAccZandakaOf(hizuke, kouza) {
+    logger.debug("updateSuiteiZandakaAccZandakaOf(hizuke:{0}, kouza:{1})".format(hizuke, kouza));
     
     try {
         var hizuke2 = hizuke;    // 直後の入金／出金登録
