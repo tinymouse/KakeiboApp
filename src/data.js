@@ -927,7 +927,7 @@ async function updateZandaka(item) {
         }
 
         // 指定した残高登録の以降の入出金実績から推定残高をセット
-        await updateSuiteiZandakaAccZandakaOf(hizuke, kingaku, kouza);        
+        await updateSuiteiZandakaAccZandakaOf(hizuke, kouza);
 
         // 指定した日付の直後の自動口座移動（引落）を更新
         await updateJidoKouzaIdoOf(hizuke, kouza);
@@ -1607,7 +1607,7 @@ async function updateSuiteiZandakaAccNyushukkinOf(hizuke, kouza) {
             });
 
             // 推定残高を計算してセット
-            await updateSuiteiZandakaAccZandakaOf(hizuke1, kingaku1, kouza);
+            await updateSuiteiZandakaAccZandakaOf(hizuke1, kouza);
         }
     }
     catch (err) {
