@@ -465,7 +465,7 @@ var viewTorokuZandaka = {
                     ]
                 },
                 {
-                    view:'datatable', id:'subSuiiNyuShukkin',
+                    view:'datatable', id:'subSuiiNyuShukkin@Zandaka',
                     columns:[
                         { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
                         { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
@@ -590,12 +590,12 @@ var viewTorokuShukkin = {
                         $$('subviewSuiiZandaka').hide(); $$('resizerSuiiZandaka').hide();
                     }
                 } },
-                { view:'button', label:"出金推移", type:'icon', icon:'mdi mdi-table', autowidth:true, click:function(){ 
-                    if (!$$('subviewSuiiShukkin').isVisible()) {
-                        $$('subviewSuiiShukkin').show(); $$('resizerSuiiShukkin').show();
+                { view:'button', label:"入出金推移", type:'icon', icon:'mdi mdi-table', autowidth:true, click:function(){ 
+                    if (!$$('subviewSuiiNyuShukkinShukkin').isVisible()) {
+                        $$('subviewSuiiNyuShukkinShukkin').show(); $$('resizerSuiiNyuShukkinShukkin').show();
                     }
                     else {
-                        $$('subviewSuiiShukkin').hide(); $$('resizerSuiiShukkin').hide();
+                        $$('subviewSuiiNyuShukkinShukkin').hide(); $$('resizerSuiiNyuShukkinShukkin').hide();
                     }
                 } },
             ]
@@ -752,39 +752,36 @@ var viewTorokuShukkin = {
                 },
             ]
         },
-        // 出金推移
+        // 入出金推移
         {
             view:'resizer',
-            id:'resizerSuiiShukkin',
+            id:'resizerSuiiNyuShukkinShukkin',
             hidden:true
         },
         {
-            id:'subviewSuiiShukkin',
+            id:'subviewSuiiNyuShukkinShukkin',
             hidden:true,
             rows:[
                 {
                     view:'toolbar', padding:5,
                     cols:[
-                        { view:'label', label:"[出金推移]", autowidth:true },
+                        { view:'label', label:"[入出金推移]", autowidth:true },
                         { },
                     ]
                 },
                 {
-                    view:'datatable', id:'subSuiiShukkin',
+                    view:'datatable', id:'subSuiiNyuShukkin@Shukkin',
                     columns:[
                         { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
                         { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
-                        { id:'kouza', header:"出金元",editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
-                        { id:'kingaku', header:"金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
-                        { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataSetteiShukkinSaki', required:true },
-                        { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku' ,shubetsu:'2', required:true },
-                        { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku' },
-                        { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo', required:true },
+                        { id:'kouza', header:"口座", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
+                        { id:'shukkin', header:"出金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                        { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataShukkinSakiKouza', required:true },
+                        { id:'nyukin', header:"入金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                        { id:'moto', header:"入金元", editor:'richselect', collection:[], source:'dataNyukinMotoKouza', required:true },
+                        { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2', required:true },
+                        { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwakeWithNull', filterby:'himoku' },
                         { id:'shosai', header:"詳細", editor:'text' },
-                        { id:'kingaku1', header:"通帳金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
-                        { id:'kingaku3', header:"差額", format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
-                        { id:'himoku3', header:"差額の費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2' },
-                        { id:'uchiwake3', header:"差額の内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku3' },
                     ],
                     select:'row',
                     editable:false,
@@ -802,12 +799,10 @@ var viewTorokuShukkin = {
                             }
                         },
                     },
-                    target:'storeTorokuShukkin',
                     dateKijunbi0:'dateTorokuShukkin0',
                     dateKijunbi1:'dateTorokuShukkin1',
                     selectKouza:'selectShukkinKouza',
-                    selectHimoku:'selectShukkinHimoku',
-                    parent:'subviewSuiiShukkin'
+                    parent:'subviewSuiiNyuShukkinShukkin'
                 },
             ]
         },
@@ -1707,12 +1702,12 @@ async function initApp() {
         'tableSetteiJidoIdo',
 
         'tableTorokuZandaka',
-        'subSuiiNyuShukkin',
+        'subSuiiNyuShukkin@Zandaka',
         'tableTorokuNyukin',
         'tableTorokuShukkin',
         'subTorokuNyukin',
         'subSuiiZandaka',
-        'subSuiiShukkin',
+        'subSuiiNyuShukkin@Shukkin',
         'tableTorokuKouzaIdo',
         'tableTorokuDojiNyushukin',
 
@@ -2826,7 +2821,7 @@ async function initApp() {
                 webix.message('更新しました。');
             }
             // 入出金推移を更新
-            $$('subSuiiNyuShukkin').load();
+            $$('subSuiiNyuShukkin@Zandaka').load();
         };
         // 更新可能か確認（置換）
         datatable.canUpdate = function(item){
@@ -2855,11 +2850,11 @@ async function initApp() {
                 datatable.undo();
             }
             // 入出金推移を更新
-            $$('subSuiiNyuShukkin').load();
+            $$('subSuiiNyuShukkin@Zandaka').load();
         };
     })();
     (() => {
-        var datatable = $$('subSuiiNyuShukkin');
+        var datatable = $$('subSuiiNyuShukkin@Zandaka');
         // データ読込（置換）
         datatable.load = async function(){
             var dateKijunbi1 = $$(datatable.config.dateKijunbi1);
@@ -2879,7 +2874,7 @@ async function initApp() {
     (() => {
         $$('viewTorokuZandaka').load = function(){
             $$('tableTorokuZandaka').load();
-            $$('subSuiiNyuShukkin').load();
+            $$('subSuiiNyuShukkin@Zandaka').load();
         };
     })();
 
@@ -2969,8 +2964,8 @@ async function initApp() {
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
@@ -2983,8 +2978,8 @@ async function initApp() {
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
         // 更新可能か確認（置換）
         datatable.canUpdate = function(item){
@@ -3112,8 +3107,8 @@ async function initApp() {
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
         // 削除時処理（置換）
         datatable.doDelete = async function(id){
@@ -3126,8 +3121,8 @@ async function initApp() {
             }
             // 残高推移を更新
             $$('subSuiiZandaka').load();
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
         // [入金元]→[費目]
         datatable.attachEvent('onBeforeEditStop', function(values, editor){
@@ -3173,8 +3168,8 @@ async function initApp() {
             else {
                 webix.message('更新しました。');
             }
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
         // 更新可能か確認（置換）
         datatable.canUpdate = function(item){
@@ -3202,12 +3197,12 @@ async function initApp() {
                 webix.message('削除に失敗しました: ' + err);
                 datatable.undo();
             }
-            // 出金推移を更新
-            $$('subSuiiShukkin').load();
+            // 入出金推移を更新
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
     })();
     (() => {
-        var datatable = $$('subSuiiShukkin');
+        var datatable = $$('subSuiiNyuShukkin@Shukkin');
         // データ読込（置換）
         datatable.load = async function(){
             var dateKijunbi1 = $$(datatable.config.dateKijunbi1);
@@ -3215,7 +3210,7 @@ async function initApp() {
             var d1 = dateKijunbi1.getValue();
             var d2 = dateKijunbi2.getValue();
 
-            var [items, err] = await data.getItems(datatable.config.target, { from:formatHizuke(d1), to:formatHizuke(d2) });
+            var [items, err] = await data.getSuiiNyuShukkin({ from:formatHizuke(d1), to:formatHizuke(d2) });
             if (err) {
                 webix.message('読込に失敗しました: ' + err);
             }
@@ -3229,7 +3224,7 @@ async function initApp() {
             $$('tableTorokuShukkin').load();
             $$('subTorokuNyukin').load();
             $$('subSuiiZandaka').load();
-            $$('subSuiiShukkin').load();
+            $$('subSuiiNyuShukkin@Shukkin').load();
         };
     })();
 
