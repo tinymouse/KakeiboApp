@@ -1134,7 +1134,7 @@ var viewShukeiHimoku = {
                 { view:'datepicker', id:'dateShukeiHimoku1', label:"先頭月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'datepicker', id:'dateShukeiHimoku2', label:"最終月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { },
-                { view:'button', id:'buttonToggleSuiiShukkinShukeiHimoku', type:'icon', icon:'mdi mdi-table', label:"出金推移", autowidth:true, click:function(){
+                { view:'button', id:'buttonToggleSuiiShukkinShukeiHimoku', type:'icon', icon:'mdi mdi-table', label:"入出金推移", autowidth:true, click:function(){
                     var subview = $$('subviewSuiiShukkinShukeiHimoku');
                     var resizer = $$('resizerSuiiShukkinShukeiHimoku');
                     if (subview.isVisible()) {
@@ -1195,7 +1195,7 @@ var viewShukeiHimoku = {
                                             subview.show();
                                             resizer.show();
                                         }
-                                        $$('subSuiiShukkin@ShukeiHimoku').load(from, to, himoku, hindo);
+                                        $$('subSuiiNyuShukkin@ShukeiHimoku').load(from, to, himoku, hindo);
                                     }, 0);
                                 }
                             }
@@ -1215,26 +1215,24 @@ var viewShukeiHimoku = {
                     /*  {
                             view:'toolbar', padding:5,
                             cols:[
-                                { view:'label', label:"[出金推移]", autowidth:true },
+                                { view:'label', label:"[入出金推移]", autowidth:true },
                                 { }
                             ]
                         }, */
                         {
-                            view:'datatable', id:'subSuiiShukkin@ShukeiHimoku',
+                            view:'datatable', id:'subSuiiNyuShukkin@ShukeiHimoku',
                             columns:[
                                 { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
                                 { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
-                                { id:'kouza', header:"出金元", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
-                                { id:'kingaku', header:"金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                                { id:'kouza', header:"口座", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
+                                { id:'shukkin', header:"出金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
                                 { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataShukkinSakiKouza', required:true },
+                                { id:'nyukin', header:"入金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                                { id:'moto', header:"入金元", editor:'richselect', collection:[], source:'dataNyukinMotoKouza', required:true },
                                 { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2', required:true },
                                 { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku' },
                                 { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo', required:true },
-                                { id:'shosai', header:"詳細", editor:'text' },
-                                { id:'kingaku1', header:"通帳金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
-                                { id:'kingaku3', header:"差額", format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' } },
-                                { id:'himoku3', header:"差額の費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2' },
-                                { id:'uchiwake3', header:"差額の内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku3' }
+                                { id:'shosai', header:"詳細", editor:'text' }
                             ],
                             select:'row',
                             editable:false,
@@ -3797,7 +3795,7 @@ async function initApp() {
         // [基準日]の動作
         var dateKijunbi1 = $$('dateShukeiHimoku1');
         var dateKijunbi2 = $$('dateShukeiHimoku2');
-        var detailTable = $$('subSuiiShukkin@ShukeiHimoku');
+        var detailTable = $$('subSuiiNyuShukkin@ShukeiHimoku');
         detailTable.attachEvent('onBeforeRender', function(){
             detailTable.data.each(function(item, index){
                 item.no = index + 1;
@@ -3809,18 +3807,21 @@ async function initApp() {
                 _dataSetteiKouza,
                 _dataSetteiHimoku,
                 _dataSetteiUchiwake,
+                _dataSetteiNyukinMoto,
                 _dataSetteiShukkinSaki,
                 _dataHindo
             ] = await Promise.all([
                 getSetteiKouza(),
                 getSetteiHimoku(),
                 getSetteiUchiwake(),
+                getSetteiNyukinMoto(),
                 getSetteiShukkinSaki(),
                 getHindo()
             ]);
             var sources = {
                 dataSetteiKouza:dataSetteiKouza,
                 dataShukkinSakiKouza:dataShukkinSakiKouza,
+                dataNyukinMotoKouza:dataNyukinMotoKouza,
                 dataSetteiHimoku:dataSetteiHimoku,
                 dataSetteiUchiwake:dataSetteiUchiwake,
                 dataHindo:dataHindo
@@ -3832,7 +3833,7 @@ async function initApp() {
                 column.collection.clearAll();
                 column.collection.parse(source());
             });
-            var [items, err] = await data.getSuiiShukkin({ from:formatHizuke(from), to:formatHizuke(to) });
+            var [items, err] = await data.getSuiiNyuShukkin({ from:formatHizuke(from), to:formatHizuke(to) });
             if (err) {
                 webix.message('読込に失敗しました: ' + err, 'error');
                 return;
