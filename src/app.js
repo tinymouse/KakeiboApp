@@ -1027,7 +1027,7 @@ var viewSuiiShukkin = {
                 { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
                 { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
                 { id:'kouza', header:"出金元", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
-                { id:'kingaku', header:"金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                { id:'shukkin', header:"金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
                 { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataShukkinSakiKouza', required:true },
                 { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku' ,shubetsu:'2', required:true },
                 { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku' },
@@ -1175,30 +1175,6 @@ var viewShukeiHimoku = {
                             autoheight:true,
                             leftSplit:1,
                             parent:'viewShukeiHimoku',
-                            on:{
-                                onItemClick:function(id){
-                                    var column = id.column;
-                                    if (!column || column == 'tsuki') return;
-                                    var item = this.getItem(id.row);
-                                    var match = String(column).match(/^(\d+)(?:\.(1|9))?$/);
-                                    if (!item || !match) return;
-
-                                    var month = moment(item.tsuki, 'YYYY-MM');
-                                    var from = month.clone().startOf('month').toDate();
-                                    var to = month.clone().endOf('month').toDate();
-                                    var himoku = match[1];
-                                    var hindo = match[2];
-                                    setTimeout(function(){
-                                        var subview = $$('subviewSuiiShukkinShukeiHimoku');
-                                        var resizer = $$('resizerSuiiShukkinShukeiHimoku');
-                                        if (!subview.isVisible()) {
-                                            subview.show();
-                                            resizer.show();
-                                        }
-                                        $$('subSuiiNyuShukkin@ShukeiHimoku').load(from, to, himoku, hindo);
-                                    }, 0);
-                                }
-                            }
                         },
                         { }
                     ]
@@ -3795,14 +3771,37 @@ async function initApp() {
         // [基準日]の動作
         var dateKijunbi1 = $$('dateShukeiHimoku1');
         var dateKijunbi2 = $$('dateShukeiHimoku2');
-        var detailTable = $$('subSuiiNyuShukkin@ShukeiHimoku');
-        detailTable.attachEvent('onBeforeRender', function(){
-            detailTable.data.each(function(item, index){
+        var tableShukei = $$('tableShukeiHimoku');
+        var tableSuii = $$('subSuiiNyuShukkin@ShukeiHimoku');
+        tableShukei.attachEvent('onItemClick', function(id){
+            var column = id.column;
+            if (!column || column == 'tsuki') return;
+            var item = tableShukei.getItem(id.row);
+            var match = String(column).match(/^(\d+)(?:\.(1|9))?$/);
+            if (!item || !match) return;
+
+            var month = moment(item.tsuki, 'YYYY-MM');
+            var from = month.clone().startOf('month').toDate();
+            var to = month.clone().endOf('month').toDate();
+            var himoku = match[1];
+            var hindo = match[2];
+            tableSuii.load(from, to, himoku, hindo);
+        /*  setTimeout(function(){
+                var subview = $$('subviewSuiiShukkinShukeiHimoku');
+                var resizer = $$('resizerSuiiShukkinShukeiHimoku');
+                if (!subview.isVisible()) {
+                    subview.show();
+                    resizer.show();
+                }
+            }, 0); */
+        });
+        tableSuii.attachEvent('onBeforeRender', function(){
+            tableSuii.data.each(function(item, index){
                 item.no = index + 1;
             });
         });
-        detailTable.load = async function(from, to, himoku, hindo){
-            detailTable.clearAll();
+        tableSuii.load = async function(from, to, himoku, hindo){
+            tableSuii.clearAll();
             [
                 _dataSetteiKouza,
                 _dataSetteiHimoku,
@@ -3826,8 +3825,8 @@ async function initApp() {
                 dataSetteiUchiwake:dataSetteiUchiwake,
                 dataHindo:dataHindo
             };
-            detailTable.eachColumn(function(id){
-                var column = detailTable.getColumnConfig(id);
+            tableSuii.eachColumn(function(id){
+                var column = tableSuii.getColumnConfig(id);
                 var source = sources[column.source];
                 if (!column.collection || !source) return;
                 column.collection.clearAll();
@@ -3838,7 +3837,7 @@ async function initApp() {
                 webix.message('読込に失敗しました: ' + err, 'error');
                 return;
             }
-            detailTable.parse(items.filter(function(item){
+            tableSuii.parse(items.filter(function(item){
                 return String(item.himoku) == String(himoku) &&
                     (!hindo || String(item.hindo) == String(hindo));
             }));

@@ -2165,7 +2165,6 @@ async function getSuiiShukkin(cond) {
         var items = await storeTorokuShukkin.findAsync(_cond);
         if (items) {
             items.forEach(function(item, index){
-                item.kingaku = item.kingaku;
                 item.shukkin = item.kingaku;
             });
             buf = buf.concat(items);
@@ -2175,7 +2174,6 @@ async function getSuiiShukkin(cond) {
         if (items) {
             items.forEach(function(item, index) {
                 item.id = uid();
-                item.kingaku = item.kingaku3;
                 item.himoku = item.himoku3;
                 item.uchiwake = item.uchiwake3;
                 item.shukkin = item.kingaku;
@@ -2189,7 +2187,6 @@ async function getSuiiShukkin(cond) {
                 item.id = uid();
                 item.kouza = item.kouza1;
                 item.himoku = item.himoku1;
-                item.kingaku = Nz(item.kingaku1) - Nz(item.kingaku3);
                 item.shukkin = Nz(item.kingaku1) - Nz(item.kingaku3);
                 item.saki = item.kouza2;
             });
@@ -2202,7 +2199,6 @@ async function getSuiiShukkin(cond) {
                 item.id = uid();
                 item.kouza = item.kouza1;
                 item.himoku = item.himoku3;
-                item.kingaku = item.kingaku3;
                 item.shukkin = item.kingaku3;
                 item.saki = item.kouza2;
             });
