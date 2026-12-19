@@ -2280,28 +2280,10 @@ async function getShukeiHimoku(cond) {
 
         var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { kingaku3:{ $exists:true } }, { kingaku3:{ $ne:null } }, { kingaku3:{ $ne:0 } }] });
         if (items) {
-            var himokus = await storeSetteiHimoku.findAsync({});
-            var uchiwakes = await storeSetteiUchiwake.findAsync({});
             for (var item of items) {
                 item.id = uid();
                 item.kingaku = item.kingaku3;
                 item.himoku = item.himoku3;
-                var himoku = himokus.find(function(element){
-                    return (element.id == item.himoku3);
-                });
-                if (!himoku) {
-                    throw new Error('差額の費目が見つかりません: ' + item.himoku3);
-                }
-                item.hindo = himoku.hindo;
-                if (item.uchiwake3) {
-                    var uchiwake = uchiwakes.find(function(element){
-                        return (element.id == item.uchiwake3 && element.himoku == item.himoku3);
-                    });
-                    if (!uchiwake) {
-                        throw new Error('差額の内訳が見つかりません: ' + item.uchiwake3);
-                    }
-                    item.hindo = uchiwake.hindo;
-                }
             }
             buf = buf.concat(items);
         }
@@ -2313,8 +2295,8 @@ async function getShukeiHimoku(cond) {
             });
             for (var item of items) {
                 var kouza = await storeSetteiKouza.findOneAsync({ id:item.kouza2 });
-                item.himoku = kouza.himoku;
                 item.kingaku = item.kingaku2;
+                item.himoku = kouza.himoku;
                 item.hindo = kouza.hindo;
             }
             buf = buf.concat(items);
