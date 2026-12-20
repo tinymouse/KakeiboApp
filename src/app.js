@@ -1126,112 +1126,108 @@ var viewSuiiNyuShukkin = {
 // 費目別集計
 var viewShukeiHimoku = {
     id:'viewShukeiHimoku',
-    rows:[
+    cols:[
         {
-            view:'toolbar', padding:5,
-            cols:[
-                { view:'label', label:"[費目別月別集計]", autowidth:true },
-                { view:'datepicker', id:'dateShukeiHimoku1', label:"先頭月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
-                { view:'datepicker', id:'dateShukeiHimoku2', label:"最終月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
-                { },
-                { view:'button', id:'buttonToggleSuiiShukkinShukeiHimoku', type:'icon', icon:'mdi mdi-table', label:"入出金推移", autowidth:true, click:function(){
-                    var subview = $$('subviewSuiiShukkinShukeiHimoku');
-                    var resizer = $$('resizerSuiiShukkinShukeiHimoku');
-                    if (subview.isVisible()) {
-                        subview.hide();
-                        resizer.hide();
-                    }
-                    else {
-                        subview.show();
-                        resizer.show();
-                    }
-                } },
+            rows:[
+                {
+                    view:'toolbar', padding:5,
+                    cols:[
+                        { view:'label', label:"[費目別月別集計]", autowidth:true },
+                        { view:'datepicker', id:'dateShukeiHimoku1', label:"先頭月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
+                        { view:'datepicker', id:'dateShukeiHimoku2', label:"最終月", date:new Date(), format:webix.Date.dateToStr("%Y-%m"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
+                        { },
+                        { view:'button', id:'buttonToggleSuiiShukkinShukeiHimoku', type:'icon', icon:'mdi mdi-table', label:"入出金推移", autowidth:true, click:function(){
+                            var subview = $$('subviewSuiiShukkinShukeiHimoku');
+                            var resizer = $$('resizerSuiiShukkinShukeiHimoku');
+                            if (subview.isVisible()) {
+                                subview.hide();
+                                resizer.hide();
+                            }
+                            else {
+                                subview.show();
+                                resizer.show();
+                            }
+                        } },
+                    ]
+                },
+                /*         
+                {
+                    view:'htmlform',
+                    template:"<div id='ShukeiHimoku' style='height:100%' ></div>",
+                }
+                */
+                {
+                    view:'datatable', id:'tableShukeiHimoku',
+                    columns:[
+                        { id:'tsuki', header:"年月", editor:'text', footer:[ "合計","平均" ] },
+                    ],
+                    select:'row',
+                    editable:false,
+                    resizeColumn:true,
+                    scheme:{
+                        $sort:function(a, b){
+                            return (moment(a.tsuki).isAfter(b.tsuki)) ? 1 : -1;
+                        },
+                    },
+                    footer:true,
+                    autoheight:true,
+                    leftSplit:1,
+                    parent:'viewShukeiHimoku',
+                },
+                { }
             ]
         },
-        /*         
         {
-            view:'htmlform',
-            template:"<div id='ShukeiHimoku' style='height:100%' ></div>",
-        }
-        */
+            view:'resizer',
+            id:'resizerSuiiShukkinShukeiHimoku',
+            hidden:true
+        },
         {
-            cols:[
+            id:'subviewSuiiShukkinShukeiHimoku',
+            hidden:true,
+            rows:[
                 {
-                    rows:[
-                        {
-                            view:'datatable', id:'tableShukeiHimoku',
-                            columns:[
-                                { id:'tsuki', header:"年月", editor:'text', footer:[ "合計","平均" ] },
-                            ],
-                            select:'row',
-                            editable:false,
-                            resizeColumn:true,
-                            scheme:{
-                                $sort:function(a, b){
-                                    return (moment(a.tsuki).isAfter(b.tsuki)) ? 1 : -1;
-                                },
-                            },
-                            footer:true,
-                            autoheight:true,
-                            leftSplit:1,
-                            parent:'viewShukeiHimoku',
-                        },
+                    view:'toolbar', padding:5,
+                    cols:[
+                        { view:'label', label:"[入出金推移]", autowidth:true },
                         { }
                     ]
                 },
                 {
-                    view:'resizer',
-                    id:'resizerSuiiShukkinShukeiHimoku',
-                    hidden:true
-                },
-                {
-                    id:'subviewSuiiShukkinShukeiHimoku',
-                    hidden:true,
-                    rows:[
-                    /*  {
-                            view:'toolbar', padding:5,
-                            cols:[
-                                { view:'label', label:"[入出金推移]", autowidth:true },
-                                { }
-                            ]
-                        }, */
-                        {
-                            view:'datatable', id:'subSuiiNyuShukkin@ShukeiHimoku',
-                            columns:[
-                                { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
-                                { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
-                                { id:'kouza', header:"口座", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
-                                { id:'shukkin', header:"出金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
-                                { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataShukkinSakiKouza', required:true },
-                                { id:'nyukin', header:"入金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
-                                { id:'moto', header:"入金元", editor:'richselect', collection:[], source:'dataNyukinMotoKouza', required:true },
-                                { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2', required:true },
-                                { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku' },
-                                { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo', required:true },
-                                { id:'shosai', header:"詳細", editor:'text' }
-                            ],
-                            select:'row',
-                            editable:false,
-                            resizeColumn:true,
-                            scheme:{
-                                $sort:function(a, b){
-                                    return (moment(a.hizuke).isAfter(b.hizuke) ? 1 : (moment(a.hizuke).isBefore(b.hizuke) ? -1 : ((a.suitei && (!b.suitei)) ? 1 : ((a.dt > b.dt) ? 1 : (a.nyukin > 0 ? 1 : -1)))));
-                                },
-                                $change:function(item){
-                                    if (item.suitei) {
-                                        item.$css = { 'background-color':'silver' };
-                                    }
-                                    if (item.jido) {
-                                        item.$css = { 'background-color':'SkyBlue' };
-                                    }
-                                }
+                    view:'datatable', id:'subSuiiNyuShukkin@ShukeiHimoku',
+                    columns:[
+                        { id:'no', header:"NO", width:40, css:{ 'text-align':'center' } },
+                        { id:'hizuke', header:"日付", editor:'date', format:webix.Date.dateToStr("%Y-%m-%d"), required:true },
+                        { id:'kouza', header:"口座", editor:'richselect', collection:[], source:'dataSetteiKouza', required:true },
+                        { id:'shukkin', header:"出金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                        { id:'saki', header:"出金先", editor:'richselect', collection:[], source:'dataShukkinSakiKouza', required:true },
+                        { id:'nyukin', header:"入金額", editor:'text', format:function(value){ return formatKingaku(value) }, css:{ 'text-align':'right' }, required:true },
+                        { id:'moto', header:"入金元", editor:'richselect', collection:[], source:'dataNyukinMotoKouza', required:true },
+                        { id:'himoku', header:"費目", editor:'richselect', collection:[], source:'dataSetteiHimoku', shubetsu:'2', required:true },
+                        { id:'uchiwake', header:"内訳", editor:'richselect', collection:[], source:'dataSetteiUchiwake', filterby:'himoku' },
+                        { id:'hindo', header:"頻度", editor:'richselect', collection:[], source:'dataHindo', required:true },
+                        { id:'shosai', header:"詳細", editor:'text' }
+                    ],
+                    select:'row',
+                    editable:false,
+                    resizeColumn:true,
+                    scheme:{
+                        $sort:function(a, b){
+                            return (moment(a.hizuke).isAfter(b.hizuke) ? 1 : (moment(a.hizuke).isBefore(b.hizuke) ? -1 : ((a.suitei && (!b.suitei)) ? 1 : ((a.dt > b.dt) ? 1 : (a.nyukin > 0 ? 1 : -1)))));
+                        },
+                        $change:function(item){
+                            if (item.suitei) {
+                                item.$css = { 'background-color':'silver' };
+                            }
+                            if (item.jido) {
+                                item.$css = { 'background-color':'SkyBlue' };
                             }
                         }
-                    ]
-                },
+                    }
+                }
             ]
-        },
-    ],
+        }
+    ]
 };
 
 // 入出金残高集計
@@ -3773,6 +3769,11 @@ async function initApp() {
         var dateKijunbi2 = $$('dateShukeiHimoku2');
         var tableShukei = $$('tableShukeiHimoku');
         var tableSuii = $$('subSuiiNyuShukkin@ShukeiHimoku');
+        var setColumnVisibility = function(id, visible){
+            if (tableSuii.isColumnVisible(id) == visible) return;
+            if (visible) tableSuii.showColumn(id);
+            else tableSuii.hideColumn(id);
+        };
         tableShukei.attachEvent('onItemClick', function(id){
             var column = id.column;
             if (!column || column == 'tsuki') return;
@@ -3837,10 +3838,31 @@ async function initApp() {
                 webix.message('読込に失敗しました: ' + err, 'error');
                 return;
             }
-            tableSuii.parse(items.filter(function(item){
+            var filtered = items.filter(function(item){
                 return String(item.himoku) == String(himoku) &&
                     (!hindo || String(item.hindo) == String(hindo));
-            }));
+            });
+            var hasNyukin = filtered.some(function(item){ return item.nyukin > 0; });
+            var hasShukkin = filtered.some(function(item){ return item.shukkin > 0; });
+            if (hasNyukin && !hasShukkin) {
+                setColumnVisibility('shukkin', false);
+                setColumnVisibility('saki', false);
+                setColumnVisibility('nyukin', true);
+                setColumnVisibility('moto', true);
+            }
+            else if (hasShukkin && !hasNyukin) {
+                setColumnVisibility('nyukin', false);
+                setColumnVisibility('moto', false);
+                setColumnVisibility('shukkin', true);
+                setColumnVisibility('saki', true);
+            }
+            else {
+                setColumnVisibility('shukkin', true);
+                setColumnVisibility('saki', true);
+                setColumnVisibility('nyukin', true);
+                setColumnVisibility('moto', true);
+            }
+            tableSuii.parse(filtered);
         };
         var d2 = moment().subtract(1, 'months').endOf('month');    // 最終日は前月末日
         var d1 = moment([d2.year(), d2.month() - 11, 1]);    // 先頭日は最終日の一年前の初日
