@@ -1,2 +1,1 @@
-# KakeiboApp
-EZ 家計簿
+# 《EZ 家計簿》
