@@ -26,16 +26,29 @@ app.on('ready', () => {
         webPreferences: {
             preload: path.join(__dirname, "bridge.js")
         }
-    })
+    });
+    if (pref.isMaximized) {
+        win.maximize();
+    }
 
     win.loadFile(
         path.join(__dirname, "app.html")
-    )
+    );
 
     win.setMenuBarVisibility(false);
 
+    var bounds = win.getBounds();
+    win.on('resize', function() {
+        if (!win.isMaximized() && !win.isMinimized()) {
+            bounds = win.getBounds();
+        }
+    });
+
     win.on('close', function() {
-        fs.writeFileSync(pref_path, JSON.stringify(win.getBounds()));
+        fs.writeFileSync(pref_path, JSON.stringify({
+            ...bounds,
+            isMaximized: win.isMaximized()
+        }));
     });
 
     if (app.isPackaged) {
