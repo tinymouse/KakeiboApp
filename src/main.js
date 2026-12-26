@@ -6,7 +6,7 @@ main.js
 
 // app
 //
-const { app, BrowserWindow, dialog } = require('electron')
+const { app, BrowserWindow, dialog, screen } = require('electron')
 const path = require('path')
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -19,6 +19,19 @@ app.on('ready', () => {
     }
     catch (e) {
         pref = { width: 800, height: 600 };
+    }
+    if (Number.isFinite(pref.x) && Number.isFinite(pref.y)) {
+        const isOnDisplay = screen.getAllDisplays().some((display) =>
+            pref.x < display.bounds.x + display.bounds.width &&
+            pref.x + pref.width > display.bounds.x &&
+            pref.y < display.bounds.y + display.bounds.height &&
+            pref.y + pref.height > display.bounds.y
+        );
+        if (!isOnDisplay) {
+            const area = screen.getPrimaryDisplay().workArea;
+            pref.x = area.x + Math.max(0, Math.floor((area.width - pref.width) / 2));
+            pref.y = area.y + Math.max(0, Math.floor((area.height - pref.height) / 2));
+        }
     }
     const win = new BrowserWindow({
         width: pref.width, height: pref.height,
@@ -43,8 +56,14 @@ app.on('ready', () => {
             bounds = win.getBounds();
         }
     });
+    win.on('move', function() {
+        if (!win.isMaximized() && !win.isMinimized()) {
+            bounds = win.getBounds();
+        }
+    });
 
     win.on('close', function() {
+        bounds = win.isMaximized() ? bounds : win.getBounds();
         fs.writeFileSync(pref_path, JSON.stringify({
             ...bounds,
             isMaximized: win.isMaximized()
