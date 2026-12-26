@@ -402,7 +402,7 @@ const dataHikizuki = [
     { id:'2', value:"翌々月", offset:2, no:3 },
 ];
 
-// 締日
+// 引落日
 const dataHikibi = [
     { id:  1, value: "1日" },
     { id:  2, value: "2日" },
@@ -440,7 +440,9 @@ const dataHikibi = [
 // 頻度
 const dataHindo = [
     { id:'1', value:"日常的", no:1 },
-    { id:'9', value:"一時的", no:2 },
+    { id:'2', value:"隔月", no:2 },
+    { id:'y', value:"年払", no:3 },
+    { id:'9', value:"一時的", no:4 },
 ];
 
 // 休日対応
@@ -468,10 +470,6 @@ function nullif(value, ifvalue) {
 
 function Nz(value) {
     return (value) ? Number(value) : 0;
-}
-
-function getShukkinKingaku(item) {
-    return Nz(ifnull(item.kingaku1, item.kingaku));
 }
 
 function uid() {
@@ -1138,13 +1136,13 @@ async function setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke0, kingaku0, kouza)
         // 指定された期間の出金実績
         var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
+            shukkin += Nz(item.kingaku) + Nz(item.kingaku3);
         });
 
         // 指定された期間の口座間出金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza1:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
+            shukkin += Nz(item.kingaku1);
         });
 
         // 指定された期間の入金実績
@@ -1156,7 +1154,7 @@ async function setSuiteiShukkinBtwn(hizuke1, kingaku1, hizuke0, kingaku0, kouza)
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke0) } }, { kouza2:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(item => {
-            nyukin += Nz(ifnull(item.kingaku2,item.kingaku));
+            nyukin += Nz(item.kingaku2);
         });
 
         // 指定された期間の推定出金を計算
@@ -1279,25 +1277,25 @@ async function setSuiteiZandakaAt(hizuke, kouza){
         // 指定された期間の出金実績
         var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza:kouza }] });
         (items || []).forEach(function(item, index) {
-            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
+            shukkin += Nz(item.kingaku) + Nz(item.kingaku3);
         });
 
         // 指定された期間の口座間出金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza1: kouza }] });
         (items || []).forEach(function(item, index) {
-            shukkin += Nz(ifnull(item.kingaku1,item.kingaku));
+            shukkin += Nz(item.kingaku1);
         });
 
         // 指定された期間の入金実績
         var items = await storeTorokuNyukin.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(ifnull(item.kingaku1,item.kingaku));
+            nyukin += Nz(item.kingaku1);
         });
 
         // 指定された期間の口座間入金実績
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza2:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(ifnull(item.kingaku2,item.kingaku));
+            nyukin += Nz(item.kingaku2);
         });
 
         // 推定残高を計算
@@ -1658,7 +1656,7 @@ async function updateKouzaIdoAccCreditShukkinOf(hizuke, kouza) {
         // 指定された期間の出金実績
         var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gt:formatHizuke(simebi1) } }, { hizuke:{ $lte:formatHizuke(simebi0) } }, { kouza:kouza }, { $not:{ suitei:true } }] });
         (items || []).forEach(function(item, index){
-            shukkin += getShukkinKingaku(item);
+            shukkin += item.kingaku + Nz(item.kingaku3);
         });
 
         // 指定された期間の入金実績
@@ -2176,7 +2174,7 @@ async function getSuiiShukkin(cond) {
                 item.id = uid();
                 item.himoku = item.himoku3;
                 item.uchiwake = item.uchiwake3;
-                item.shukkin = item.kingaku;
+                item.shukkin = item.kingaku3;
             });
             buf = buf.concat(items);
         }
@@ -2246,7 +2244,7 @@ async function getSuiiNyuShukkin(cond) {
     }
 }
 
-// 費目集計
+// 費目別集計
 //
 ipcMain.handle('getShukeiHimoku', async (e, cond) => {
     try {
@@ -2268,17 +2266,16 @@ async function getShukeiHimoku(cond) {
         var buf = [];
 
         var items = await storeTorokuNyukin.findAsync(_cond);
-
         if (items) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync(_cond);
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $nin:['2','y'] } }] });
         if (items) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { kingaku3:{ $exists:true } }, { kingaku3:{ $ne:null } }, { kingaku3:{ $ne:0 } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { kingaku3:{ $exists:true } }, { kingaku3:{ $ne:null } }, { kingaku3:{ $ne:0 } }, { hindo:{ $nin:['2', 'y'] } }] });
         if (items) {
             for (var item of items) {
                 item.id = uid();
@@ -2288,11 +2285,24 @@ async function getShukeiHimoku(cond) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuKouzaIdo.findAsync(_cond);
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }] });
         if (items) {
-            items = items.filter(function(item) {
-                return (item.asshukkin);           // 入金先を「出金先とみなす」指定のもの
-            });
+            for (var item of items) {
+                var months = item.hindo == '2' ? 2 : 12;
+                buf = buf.concat(splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, cond, months));
+            }
+        }
+
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
+        if (items) {
+            for (var item of items) {
+                var months = item.hindo == '2' ? 2 : 12;
+                buf = buf.concat(splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, cond, months));
+            }
+        }
+
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $exists:true } }] });
+        if (items) {
             for (var item of items) {
                 var kouza = await storeSetteiKouza.findOneAsync({ id:item.kouza2 });
                 item.kingaku = item.kingaku2;
@@ -2349,6 +2359,28 @@ async function getShukeiHimoku(cond) {
     }
 }
 
+function splitShukkinByMonth(hizuke, kingaku, himoku, cond, months) {
+
+    if (!kingaku) return [];
+
+    var sign = Math.sign(kingaku);
+    var base = Math.floor(Math.abs(kingaku) / months);
+    var rem = Math.abs(kingaku) - base * months;
+    var buf = [];
+    for (let n = 0; n < months; n++) {
+        var m = moment(hizuke).startOf('month').add(n, 'months').endOf('month').format('YYYY-MM-DD');
+        if (cond.to && moment(m).isAfter(cond.to)) break;
+        buf.push({
+            id: uid(),
+            hizuke: m,
+            kingaku: sign * ((n < months - 1) ? base : base + rem),
+            himoku: himoku,
+            hindo: '1',
+        });
+    }
+    return buf;
+}
+
 // 入出金残高集計
 //
 ipcMain.handle('getShukeiZandaka', async (e, cond) => {
@@ -2378,6 +2410,23 @@ async function getShukeiZandaka(cond) {
             buf = buf.concat(items);
         }
 
+        var items = await storeTorokuShukkin.findAsync(_cond);
+        if (items) {
+            items.forEach(function(item, index){
+                item.shukkin = item.kingaku + Nz(item.kingaku3);
+            });
+            buf = buf.concat(items);
+        }
+
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $exists:true } }] });
+        if (items) {
+            items.forEach(function(item, index){
+                item.kouza = item.kouza2;
+                item.shukkin = item.kingaku2;
+            });
+            buf = buf.concat(items);
+        }        
+
         var items = await storeTorokuDojiNyushukin.findAsync(_cond);
         if (items) {
             items.forEach(function(item, index){
@@ -2386,22 +2435,6 @@ async function getShukeiZandaka(cond) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and: [_cond, { notzandaka: { $exists: true } }] });
-        if (items) {
-            items.forEach(function(item, index){
-                item.shukkin = item.kingaku;
-            });
-            buf = buf.concat(items);
-        }
-
-        var items = await storeTorokuShukkin.findAsync(_cond);
-        if (items) {
-            items.forEach(function(item, index){
-                item.shukkin = getShukkinKingaku(item);
-            });
-            buf = buf.concat(items);
-        }
-
         var items = await storeTorokuDojiNyushukin.findAsync(_cond);
         if (items) {
             items.forEach(function(item, index){
@@ -2409,18 +2442,6 @@ async function getShukeiZandaka(cond) {
             });
             buf = buf.concat(items);
         }
-
-        var items = await storeTorokuKouzaIdo.findAsync(_cond);
-        if (items) {
-            items = items.filter(function(item) {
-                return (item.asshukkin);                 // 入金先を「出金先とみなす」指定のもの
-            });
-            items.forEach(function(item, index){
-                item.kouza = item.kouza2;
-                item.shukkin = item.kingaku2;
-            });
-            buf = buf.concat(items);
-        }        
 
         // 設定されている口座の全てに対して
         var items = await storeSetteiKouza.findAsync({});
