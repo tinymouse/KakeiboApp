@@ -2422,26 +2422,20 @@ async function getShukeiZandaka(cond) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }] });
         if (items) {
             for (var item of items) {
-                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
-                for (var elem of split) {
-                    elem.shukkin = elem.kingaku;
-                }
-                buf = buf.concat(split);
+                item.shukkin = Nz(item.kingaku);
             }
+            buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
         if (items) {
             for (var item of items) {
-                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
-                for (var elem of split) {
-                    elem.shukkin = elem.kingaku;
-                }
-                buf = buf.concat(split);
+                item.shukkin = Nz(item.kingaku3);
             }
+            buf = buf.concat(items);
         }
 
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $exists:true } }] });
@@ -2513,6 +2507,7 @@ async function getShukeiZandaka(cond) {
                     count: 1,
                     nyukin: Nz(current.nyukin),
                     shukkin: Nz(current.shukkin),
+                    shukkinMatome: current.hindo == '2' || current.hindo == 'y' ? Nz(current.shukkin) : 0,
                     zougen: Nz(current.nyukin) - Nz(current.shukkin),
                     zandaka: Nz(current.zandaka),
                     nyukin1: current.hindo == '1' ? Nz(current.nyukin) : 0,
@@ -2524,6 +2519,7 @@ async function getShukeiZandaka(cond) {
                 elem.count ++; 
                 elem.nyukin += Nz(current.nyukin);
                 elem.shukkin += Nz(current.shukkin);
+                elem.shukkinMatome += (current.hindo == '2' || current.hindo == 'y' ? Nz(current.shukkin) : 0);
                 elem.zougen += (Nz(current.nyukin) - Nz(current.shukkin));
                 elem.zandaka += Nz(current.zandaka);
                 elem.nyukin1 += (current.hindo == '1' ? Nz(current.nyukin) : 0);
