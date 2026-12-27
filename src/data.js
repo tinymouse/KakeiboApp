@@ -2078,9 +2078,10 @@ async function getSuiiZandaka(cond) {
     logger.debug('getSuiiZandaka()', formatObj(cond));
 
     try {
-        var _cond = { $and:[] };
-        if (cond.from) { _cond.$and.push({ hizuke: { $gte: cond.from } }); }
-        if (cond.to) { _cond.$and.push({ hizuke: { $lte: cond.to } }); }
+        var _cond = { $and:[
+            { hizuke:{ $gte:cond.from } },
+            { hizuke:{ $lte:cond.to } }
+        ] };
 
         var items = await storeTorokuZandaka.findAsync(_cond);
         return (items || []);
@@ -2106,9 +2107,10 @@ async function getSuiiNyukin(cond) {
     logger.debug('getSuiiNyukin()', formatObj(cond));
 
     try {
-        var _cond = { $and:[] };
-        if (cond.from) { _cond.$and.push({ hizuke: { $gte: cond.from } }); }
-        if (cond.to) { _cond.$and.push({ hizuke: { $lte: cond.to } }); }
+        var _cond = { $and:[
+            { hizuke:{ $gte:cond.from } },
+            { hizuke:{ $lte:cond.to } }
+        ] };
 
         var buf = [];
 
@@ -2154,9 +2156,10 @@ async function getSuiiShukkin(cond) {
     logger.debug('getSuiiShukkin()', formatObj(cond));
 
     try {
-        var _cond = { $and:[] };
-        if (cond.from) { _cond.$and.push({ hizuke: { $gte: cond.from } }); }
-        if (cond.to) { _cond.$and.push({ hizuke: { $lte: cond.to } }); }
+        var _cond = { $and:[
+            { hizuke:{ $gte:cond.from } },
+            { hizuke:{ $lte:cond.to } }
+        ] };
 
         var buf = [];
 
@@ -2259,9 +2262,10 @@ async function getShukeiHimoku(cond) {
     logger.debug('getShukeiHimoku()', formatObj(cond));
 
     try {
-        var _cond = { $and:[] };
-        if (cond.from) { _cond.$and.push({ hizuke:{ $gte:cond.from } }); }
-        if (cond.to) { _cond.$and.push({ hizuke:{ $lte:cond.to } }); }
+        var _cond = { $and:[
+            { hizuke:{ $gte:cond.from } },
+            { hizuke:{ $lte:cond.to } }
+        ] };
 
         var buf = [];
 
@@ -2278,26 +2282,25 @@ async function getShukeiHimoku(cond) {
         var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { kingaku3:{ $exists:true } }, { kingaku3:{ $ne:null } }, { kingaku3:{ $ne:0 } }, { hindo:{ $nin:['2', 'y'] } }] });
         if (items) {
             for (var item of items) {
-                item.id = uid();
                 item.kingaku = item.kingaku3;
                 item.himoku = item.himoku3;
             }
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }] });
         if (items) {
             for (var item of items) {
-                var months = item.hindo == '2' ? 2 : 12;
-                buf = buf.concat(splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, months, cond.to));
+                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
+                buf = buf.concat(split);
             }
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
         if (items) {
             for (var item of items) {
-                var months = item.hindo == '2' ? 2 : 12;
-                buf = buf.concat(splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, months, cond.to));
+                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
+                buf = buf.concat(split);
             }
         }
 
@@ -2359,7 +2362,7 @@ async function getShukeiHimoku(cond) {
     }
 }
 
-function splitShukkinByMonth(hizuke, kingaku, himoku, months, to) {
+function splitShukkinByMonth(hizuke, kingaku, himoku, months, from, to) {
 
     if (!kingaku) return [];
 
@@ -2369,6 +2372,7 @@ function splitShukkinByMonth(hizuke, kingaku, himoku, months, to) {
     var buf = [];
     for (let n = 0; n < months; n++) {
         var m = moment(hizuke).startOf('month').add(n, 'months').endOf('month').format('YYYY-MM-DD');
+        if (from && moment(m).isBefore(moment(from).startOf('month'))) continue;
         if (to && moment(m).isAfter(to)) break;
         buf.push({
             id: uid(),
@@ -2418,11 +2422,10 @@ async function getShukeiZandaka(cond) {
             buf = buf.concat(items);
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }] });
         if (items) {
             for (var item of items) {
-                var months = item.hindo == '2' ? 2 : 12;
-                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, months, cond.to);
+                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku), item.himoku, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
                 for (var elem of split) {
                     elem.shukkin = elem.kingaku;
                 }
@@ -2430,11 +2433,10 @@ async function getShukeiZandaka(cond) {
             }
         }
 
-        var items = await storeTorokuShukkin.findAsync({ $and:[_cond, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
+        var items = await storeTorokuShukkin.findAsync({ $and:[{ hizuke:{ $gte:moment(cond.from).subtract(11, 'months').format('YYYY-MM-DD') } }, { hizuke:{ $lte: cond.to } }, { hindo:{ $in:['2','y'] } }, { kingaku3:{ $ne:null } }] });
         if (items) {
             for (var item of items) {
-                var months = item.hindo == '2' ? 2 : 12;
-                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, months, cond.to);
+                var split = splitShukkinByMonth(item.hizuke, Nz(item.kingaku3), item.himoku3, item.hindo == '2' ? 2 : 12, cond.from, cond.to);
                 for (var elem of split) {
                     elem.shukkin = elem.kingaku;
                 }
