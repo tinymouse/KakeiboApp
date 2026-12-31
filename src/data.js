@@ -2304,7 +2304,7 @@ async function getShukeiHimoku(cond) {
             }
         }
 
-        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $exists:true } }] });
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $in:[1, true] } }] });
         if (items) {
             for (var item of items) {
                 var kouza = await storeSetteiKouza.findOneAsync({ id:item.kouza2 });
@@ -2460,7 +2460,7 @@ async function getShukeiZandaka(cond) {
             }
         }
 
-        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $exists:true } }] });
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $in:[1, true] } }] });
         if (items) {
             for (var item of items) {
                 item.kouza = item.kouza2;
