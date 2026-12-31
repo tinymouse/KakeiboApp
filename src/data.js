@@ -2121,7 +2121,7 @@ async function getSuiiNyukin(cond) {
             });
             buf = buf.concat(items);
         }
-        var items = await storeTorokuKouzaIdo.findAsync(_cond);
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $nin:[1, true] } }] });
         if (items) {
             items.forEach(function(item, index){
                 item.id = uid();
@@ -2129,6 +2129,17 @@ async function getSuiiNyukin(cond) {
                 item.himoku = item.himoku2;
                 item.nyukin = item.kingaku2;
                 item.moto = item.kouza1;
+            });
+            buf = buf.concat(items);
+        }
+
+        var items = await storeTorokuDojiNyushukin.findAsync(_cond);
+        if (items) {
+            items.forEach(function(item){
+                item.id = uid();
+                item.himoku = item.himoku1;
+                item.uchiwake = item.uchiwake1;
+                item.nyukin = item.kingaku;
             });
             buf = buf.concat(items);
         }
@@ -2194,6 +2205,19 @@ async function getSuiiShukkin(cond) {
             buf = buf.concat(items);
         }
 
+        var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { asshukkin:{ $in:[1, true] } }] });
+        if (items) {
+            for (var item of items) {
+                var kouza = await storeSetteiKouza.findOneAsync({ id:item.kouza2 });
+                item.id = uid();
+                item.kouza = item.kouza2;
+                item.himoku = kouza.himoku;
+                item.hindo = kouza.hindo;
+                item.shukkin = item.kingaku2;
+            }
+            buf = buf.concat(items);
+        }
+
         var items = await storeTorokuKouzaIdo.findAsync({ $and:[_cond, { kingaku3:{ $exists:true } }, { kingaku3:{ $ne:null } }, { kingaku3:{ $ne:0 } }] });
         if (items) {
             items.forEach(function(item, index){
@@ -2202,6 +2226,17 @@ async function getSuiiShukkin(cond) {
                 item.himoku = item.himoku3;
                 item.shukkin = item.kingaku3;
                 item.saki = item.kouza2;
+            });
+            buf = buf.concat(items);
+        }
+
+        var items = await storeTorokuDojiNyushukin.findAsync(_cond);
+        if (items) {
+            items.forEach(function(item){
+                item.id = uid();
+                item.himoku = item.himoku2;
+                item.uchiwake = item.uchiwake2;
+                item.shukkin = item.kingaku;
             });
             buf = buf.concat(items);
         }
