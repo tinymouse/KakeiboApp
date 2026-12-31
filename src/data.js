@@ -1289,7 +1289,7 @@ async function setSuiteiZandakaAt(hizuke, kouza){
         // 指定された期間の入金実績
         var items = await storeTorokuNyukin.findAsync({ $and:[ { hizuke:{ $gt:formatHizuke(hizuke1) } }, { hizuke:{ $lte:formatHizuke(hizuke) } }, { kouza:kouza }] });
         (items || []).forEach(function(item, index) {
-            nyukin += Nz(item.kingaku1);
+            nyukin += Nz(item.kingaku);
         });
 
         // 指定された期間の口座間入金実績
