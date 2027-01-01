@@ -13,25 +13,24 @@ const { autoUpdater } = require('electron-updater');
 
 app.on('ready', () => {
 
-    var pref = null;
+    var pref = {};
     try {
         pref = JSON.parse(fs.readFileSync(pref_path, 'utf8'));
     }
     catch (e) {
-        pref = { width: 800, height: 600 };
+        pref.width = 800; pref.height = 600;
     }
-    if (Number.isFinite(pref.x) && Number.isFinite(pref.y)) {
-        const isOnDisplay = screen.getAllDisplays().some((display) =>
+    const isPosValid = Number.isFinite(pref.x) && Number.isFinite(pref.y) && 
+        screen.getAllDisplays().some((display) =>
             pref.x < display.bounds.x + display.bounds.width &&
             pref.x + pref.width > display.bounds.x &&
             pref.y < display.bounds.y + display.bounds.height &&
             pref.y + pref.height > display.bounds.y
-        );
-        if (!isOnDisplay) {
-            const area = screen.getPrimaryDisplay().workArea;
-            pref.x = area.x + Math.max(0, Math.floor((area.width - pref.width) / 2));
-            pref.y = area.y + Math.max(0, Math.floor((area.height - pref.height) / 2));
-        }
+    );
+    if (!isPosValid) {
+        const area = screen.getPrimaryDisplay().workArea;
+        pref.x = area.x + Math.max(0, Math.floor((area.width - pref.width) / 2));
+        pref.y = area.y + Math.max(0, Math.floor((area.height - pref.height) / 2));
     }
     const win = new BrowserWindow({
         width: pref.width, height: pref.height,
@@ -54,6 +53,7 @@ app.on('ready', () => {
     win.setMenuBarVisibility(false);
 
     var bounds = correctBounds(win.getBounds(), win);
+    
     win.on('resize', function() {
         if (!win.isMaximized() && !win.isMinimized()) {
             bounds = correctBounds(win.getBounds(), win);
@@ -64,7 +64,6 @@ app.on('ready', () => {
             bounds = correctBounds(win.getBounds(), win);
         }
     });
-
     win.on('close', function() {
         bounds = win.isMaximized() ? bounds : correctBounds(win.getBounds(), win);
         fs.writeFileSync(pref_path, JSON.stringify({
@@ -149,11 +148,11 @@ function correctBounds(rect, win) {
     const x = matchX(rect.x) ? rect.x : (matchX(rect.x + 1) ? rect.x + 1 : rect.x);
     const y = matchY(rect.y) ? rect.y : (matchY(rect.y + 1) ? rect.y + 1 : rect.y);
     const matchR = (cr) => {
-        const e = expectedGetBounds(win, { x: cr, y: y, width: r - cr, height: b - y });
+        const e = expectedGetBounds(win, { x: x, y: y, width: cr - x, height: b - y });
         return e.x + e.width === r;
     };
     const matchB = (cb) => {
-        const e = expectedGetBounds(win, { x: x, y: cb, width: r - x, height: b - cb });
+        const e = expectedGetBounds(win, { x: x, y: y, width: r - x, height: cb - y });
         return e.y + e.height === b;
     };
     const nr = matchR(r) ? r : (matchR(r - 1) ? r - 1 : r);
