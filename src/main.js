@@ -39,6 +39,7 @@ app.on('ready', () => {
             preload: path.join(__dirname, "bridge.js")
         }
     });
+
     win.setBounds({ 
         x: pref.x, y: pref.y, width: pref.width, height: pref.height 
     });
@@ -52,8 +53,9 @@ app.on('ready', () => {
 
     win.setMenuBarVisibility(false);
 
-    var bounds = correctBounds(win.getBounds(), win);
-    
+    var bounds = {
+        x: pref.x, y: pref.y, width: pref.width, height: pref.height
+    };
     win.on('resize', function() {
         if (!win.isMaximized() && !win.isMinimized()) {
             bounds = correctBounds(win.getBounds(), win);
