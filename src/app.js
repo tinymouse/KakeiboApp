@@ -571,6 +571,7 @@ var viewTorokuShukkin = {
                 { view:'datepicker', id:'dateTorokuShukkin1', label:"先頭日", date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'datepicker', id:'dateTorokuShukkin0', label:"基準日", date:new Date(), format:webix.Date.dateToStr("%Y-%m-%d"), timepicker:false, width:160, labelWidth:48, labelAlign:'right' },
                 { view:'richselect', id:'selectShukkinKouza', label:"出金元", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },
+                { view:'richselect', id:'selectTorokuShukkinSaki', label:"出金先", options:[], width:160, labelWidth:48, labelAlign:'right', value:'*' },
                 { view:'richselect', id:'selectShukkinHimoku', label:"費目", options:[], shubetsu:'2', width:160, labelWidth:40, labelAlign:'right', value:'*' },
                 { view:'button', id:'buttonDeleteShukkin', type:'icon', icon:'mdi mdi-close', label:"行削除", autowidth:true },
                 { },
@@ -3145,6 +3146,29 @@ async function initApp() {
                 delete item.notzandaka;
             }
         });
+        // 指定した出金先で絞込
+        (() => {
+            var selectShukkinSaki = $$('selectTorokuShukkinSaki');
+            selectShukkinSaki.attachEvent('onAfterRender', function(){
+                var list = selectShukkinSaki.getList();
+                list.clearAll();
+                list.parse(dataSetteiShukkinSakiWithAll());
+            });
+            selectShukkinSaki.attachEvent('onFocus', function(){
+                selectShukkinSaki.callEvent('onAfterRender');
+            });
+            datatable.registerFilter(selectShukkinSaki, { columnId:'saki' }, {
+                getValue:function(obj){
+                    return function(saki) {
+                        return (obj.getValue() == '*') || (saki == obj.getValue());
+                    };
+                },
+            });
+            selectShukkinSaki.attachEvent('onChange', function(newv, oldv){
+                datatable.filterByAll();
+                datatable.render();
+            });
+        })();
     })();
     (() => {
         var datatable = $$('subTorokuNyukin');
