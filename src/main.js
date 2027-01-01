@@ -40,6 +40,9 @@ app.on('ready', () => {
             preload: path.join(__dirname, "bridge.js")
         }
     });
+    win.setBounds({ 
+        x: pref.x, y: pref.y, width: pref.width, height: pref.height 
+    });
     if (pref.isMaximized) {
         win.maximize();
     }
@@ -50,20 +53,20 @@ app.on('ready', () => {
 
     win.setMenuBarVisibility(false);
 
-    var bounds = win.getBounds();
+    var bounds = correctBounds(win.getBounds(), win);
     win.on('resize', function() {
         if (!win.isMaximized() && !win.isMinimized()) {
-            bounds = win.getBounds();
+            bounds = correctBounds(win.getBounds(), win);
         }
     });
     win.on('move', function() {
         if (!win.isMaximized() && !win.isMinimized()) {
-            bounds = win.getBounds();
+            bounds = correctBounds(win.getBounds(), win);
         }
     });
 
     win.on('close', function() {
-        bounds = win.isMaximized() ? bounds : win.getBounds();
+        bounds = win.isMaximized() ? bounds : correctBounds(win.getBounds(), win);
         fs.writeFileSync(pref_path, JSON.stringify({
             ...bounds,
             isMaximized: win.isMaximized()
@@ -121,6 +124,44 @@ app.on('window-all-closed', () => {
 })
 
 const pref_path = path.join(app.getPath('userData'), "pref.json");
+
+function correctBounds(rect, win) {
+    if (process.platform !== 'win32') {
+        return rect;
+    }
+
+    const scale = screen.getDisplayMatching(rect).scaleFactor;
+    if (!Number.isFinite(scale) || Number.isInteger(scale)) {
+        return rect;
+    }
+
+    const expectedGetBounds = (win, rect) => {
+        return screen.screenToDipRect(win, screen.dipToScreenRect(win, rect));
+    };
+    const r = rect.x + rect.width;
+    const b = rect.y + rect.height;
+    const matchX = (cx) => {
+        return expectedGetBounds(win, { x: cx, y: rect.y, width: r - cx, height: rect.height }).x === rect.x;
+    };
+    const matchY = (cy) => {
+        return expectedGetBounds(win, { x: rect.x, y: cy, width: rect.width, height: b - cy }).y === rect.y;
+    };
+    const x = matchX(rect.x) ? rect.x : (matchX(rect.x + 1) ? rect.x + 1 : rect.x);
+    const y = matchY(rect.y) ? rect.y : (matchY(rect.y + 1) ? rect.y + 1 : rect.y);
+    const matchR = (cr) => {
+        const e = expectedGetBounds(win, { x: cr, y: y, width: r - cr, height: b - y });
+        return e.x + e.width === r;
+    };
+    const matchB = (cb) => {
+        const e = expectedGetBounds(win, { x: x, y: cb, width: r - x, height: b - cb });
+        return e.y + e.height === b;
+    };
+    const nr = matchR(r) ? r : (matchR(r - 1) ? r - 1 : r);
+    const nb = matchB(b) ? b : (matchB(b - 1) ? b - 1 : b);
+    const w = Math.max(1, nr - x);
+    const h = Math.max(1, nb - y);
+    return { x: x, y: y, width: w, height: h };
+}
 
 // data
 //
